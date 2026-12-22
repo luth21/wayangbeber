@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>AR Interaktif</title>
+  <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; }
+  </style>
+</head>
+<body>
+  <a-scene
+    mindar-image="imageTargetSrc: ./targets.mind;"
+    color-space="sRGB"
+    renderer="colorManagement: true"
+    vr-mode-ui="enabled: false"
+    device-orientation-permission-ui="enabled: false">
+
+    <a-assets timeout="30000">
+      <!-- Video (muted + playsinline supaya boleh autoplay di mobile) -->
+      <video id="v-opening" src="./opening.webm"  muted playsinline preload="auto"></video>
+      <video id="v-menu"    src="./menu-bg.webm"  muted playsinline preload="auto" loop></video>
+      <video id="v-sejarah" src="./sejarah.webm"  muted playsinline preload="auto" loop></video>
+      <video id="v-jenis"   src="./jenis.webm"    muted playsinline preload="auto" loop></video>
+      <video id="v-kisah"   src="./kisah.webm"    muted playsinline preload="auto" loop></video>
+
+      <!-- Tombol PNG -->
+      <img id="i-sejarah" src="./btn-sejarah.png" />
+      <img id="i-jenis"   src="./btn-jenis.png" />
+      <img id="i-kisah"   src="./btn-kisah.png" />
+      <img id="i-home"    src="./btn-home.png" />
+    </a-assets>
+
+    <!-- Kamera + raycaster dari sentuhan/klik layar -->
+    <a-camera position="0 0 0" look-controls="enabled: false"
+              cursor="fuse: false; rayOrigin: mouse;"
+              raycaster="far: 10000; objects: .clickable"></a-camera>
+
+    <!-- Semua isi (video & tombol) dibuat lewat JS di dalam target ini -->
+    <a-entity id="root" mindar-image-target="targetIndex: 0"></a-entity>
+  </a-scene>
+
+  <script>
+  (() => {
+    /* ================= KONFIGURASI ================= */
+    const MARGIN = 0.03;          // jarak tombol dari tepi (satuan lebar target = 1)
+    const MENU_BTN_W = 0.20;      // lebar tombol di menu utama
+    const MENU_GAP = 0.02;        // jarak antar tombol bertumpuk
+    const HEAD_BTN_W = 0.14;      // lebar tombol di header
+    const HEAD_GAP = 0.03;        // jarak antar tombol header
+    const HOME_W = 0.05;          // lebar tombol home
+    const Z_VIDEO = 0, Z_BTN = 0.02;
+
+    // Pengaturan tombol Beri Penilaian
+    const RATING_TEXT  = "Beri Penilaian";
+    const RATING_URL   = "https://forms.gle/m6Z8Lv9cCFBNicZm7";
+    const RATING_DELAY = 7000;   // (7 detik)
+    const RATING_W     = 0.24;   // Lebar tombol
+    const RATING_X     = 0;      // Posisi horizontal (0 = tepat di tengah)
+    const RATING_OFFSET_Y = -0.07; // Jarak dari tepi bawah bidang AR (makin besar = makin naik)
+
+    // Tombol navigasi (urutan = urutan tampil)
+    const NAV = [
+      { page: "sejarah", img: "#i-sejarah" },
+      { page: "jenis",   img: "#i-jenis" },
+      { page: "kisah",   img: "#i-kisah" }
+    ];
+
+    // Video tiap halaman
+    const VIDEOS = {
+      opening: "#v-opening",
+      menu:    "#v-menu",
+      sejarah: "#v-sejarah",
+      jenis:   "#v-jenis",
+      kisah:   "#v-kisah"
+    };
+
+    /* ================= STATE ================= */
+    let page = "opening";        // opening -> menu | sejarah | jenis | kisah
+    let targetVisible = false;
+    let H = 0.5625;              // tinggi bidang AR (lebar = 1), diambil dari rasio video menu
+    const vidEls = {};           // page -> <video>
+    const vidPlanes = {};        // page -> <a-plane>
+    const navBtns = {};          // page -> <a-plane>
+    let homeBtn = null;
+
+    let ratingBtn = null;
+    let ratingTriggered = false; // Penanda supaya timer 4 detik hanya jalan sekali
+
+    const $ = s => document.querySelector(s);
+
+    /* ================= BUAT ELEMEN ================= */
+    function makeVideoPlane(key, sel) {
+      const el = document.createElement("a-plane");
+      el.setAttribute("width", 1);
+      el.setAttribute("height", H);
+      el.setAttribute("position", `0 0 ${Z_VIDEO}`);
+      el.setAttribute("material", `shader: flat; src: ${sel}; transparent: true; opacity: 0`);
+      el.setAttribute("visible", false);
+      $("#root").appendChild(el);
+      vidPlanes[key] = el;
+      vidEls[key] = $(sel);
+    }
+
+    function makeButton(imgSel, name, onClick) {
+      const img = $(imgSel);
+      const el = document.createElement("a-plane");
+      el.classList.add("clickable");
+      el.setAttribute("material",
+        `shader: flat; src: ${imgSel}; transparent: true; alphaTest: 0.01; depthWrite: false`);
+      el.setAttribute("visible", false);
+      el.dataset.ratio = (img.naturalHeight / img.naturalWidth) || 0.3;
+      el.addEventListener("click", () => {
+        if (!el.object3D.visible || !targetVisible) return;
+        pressFeedback(el);
+        onClick();
+      });
+      el.object3D.renderOrder = 10;
+      $("#root").appendChild(el);
+      return el;
+    }
+
+    function place(el, w, x, y) {
+      const h = w * parseFloat(el.dataset.ratio);
+      el.setAttribute("width", w);
+      el.setAttribute("height", h);
+      el.setAttribute("position", `${x} ${y} ${Z_BTN}`);
+      el.setAttribute("visible", true);
+      return h;
+    }
+
+    function pressFeedback(el) {
+      el.object3D.scale.set(0.92, 0.92, 1);
+      setTimeout(() => el.object3D.scale.set(1, 1, 1), 120);
+    }
+
+    // TARUH DI SINI (sejajar dengan fungsi pressFeedback, bukan di dalamnya)
+    const FADE_DUR = 350; // Durasi fade dalam milidetik (350ms = 0.35 detik)
+
+    function fadeEl(el, toOpacity, duration = FADE_DUR, onDone) {
+      const mat = el.getAttribute("material") || {};
+      const fromOpacity = el.object3D.visible ? (mat.opacity ?? 1) : 0;
+
+      if (toOpacity > 0) el.setAttribute("visible", true);
+
+      const start = performance.now();
+      function step(now) {
+        const t = Math.min((now - start) / duration, 1);
+        const ease = 1 - Math.pow(1 - t, 2);
+        const current = fromOpacity + (toOpacity - fromOpacity) * ease;
+
+        el.setAttribute("material", "opacity", current);
+
+        if (t < 1) {
+          requestAnimationFrame(step);
+        } else {
+          if (toOpacity <= 0) el.setAttribute("visible", false);
+          if (onDone) onDone();
+        }
+      }
+      requestAnimationFrame(step);
+    }
+
+    function makeRatingButton(text, url) {
+      // 1. Buat gambar tombol rounded putih + teks biru via Canvas
+      const canvas = document.createElement("canvas");
+      canvas.width = 512;
+      canvas.height = 140;
+      const ctx = canvas.getContext("2d");
+
+      const pad = 10;
+      const w = canvas.width - pad * 2;
+      const h = canvas.height - pad * 2;
+      const r = h / 2; // Sudut melengkung penuh (pill/rounded)
+
+      // Gambar kotak putih rounded
+      ctx.beginPath();
+      ctx.roundRect(pad, pad, w, h, r);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fill();
+
+      // (Opsional) Garis tepi biru tipis agar tetap terlihat jelas jika background video terang
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = "#1A73E8";
+      ctx.stroke();
+
+      // Gambar teks biru di tengah
+      ctx.fillStyle = "#1A73E8";
+      ctx.font = "bold 46px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 2);
+
+      // 2. Pasang hasil canvas ke A-Frame plane
+      const el = document.createElement("a-plane");
+      el.classList.add("clickable");
+      el.setAttribute("material", {
+        shader: "flat",
+        src: canvas.toDataURL("image/png"),
+        transparent: true,
+        opacity: 0,
+        alphaTest: 0.01,
+        depthWrite: false
+      });
+      el.setAttribute("visible", false);
+      el.dataset.ratio = canvas.height / canvas.width;
+
+      el.addEventListener("click", () => {
+        if (!el.object3D.visible || !targetVisible) return;
+        pressFeedback(el);
+        setTimeout(() => {
+          window.open(url, "_blank");
+        }, 150);
+      });
+
+      el.object3D.renderOrder = 10;
+      $("#root").appendChild(el);
+      return el;
+    }
+
+      /* ================= LAYOUT TOMBOL ================= */
+    function layout() {
+      Object.values(vidPlanes).forEach(p => p.setAttribute("height", H));
+
+      // Atur posisi tombol Beri Penilaian di tengah bawah (tanpa mengubah status visible/opacity-nya)
+      if (ratingBtn) {
+        const rh = RATING_W * parseFloat(ratingBtn.dataset.ratio);
+        const ry = -H / 2 + RATING_OFFSET_Y + rh / 2;
+        ratingBtn.setAttribute("width", RATING_W);
+        ratingBtn.setAttribute("height", rh);
+        ratingBtn.setAttribute("position", `${RATING_X} ${ry} ${Z_BTN}`);
+      }
+
+      const showButtons = page !== "opening";
+      if (!showButtons) {
+        NAV.forEach(n => fadeEl(navBtns[n.page], 0, 200));
+        fadeEl(homeBtn, 0, 200);
+        return;
+      }
+
+      if (page === "menu") {
+        const hs = NAV.map(n => MENU_BTN_W * parseFloat(navBtns[n.page].dataset.ratio));
+        const total = hs.reduce((a, b) => a + b, 0) + MENU_GAP * (NAV.length - 1);
+        const x = 0.45 - MARGIN - MENU_BTN_W / 2;
+        let top = total / 2;
+        NAV.forEach((n, i) => {
+          place(navBtns[n.page], MENU_BTN_W, x, top - hs[i] / 2);
+          fadeEl(navBtns[n.page], 1);
+          top -= hs[i] + MENU_GAP;
+        });
+        fadeEl(homeBtn, 0, 200); // Sembunyikan tombol home dengan fade di menu
+      } else {
+        const total = HEAD_BTN_W * NAV.length + HEAD_GAP * (NAV.length - 1);
+        const topY = H / 2 - MARGIN + 0.03;
+        let x = -total / 2 + HEAD_BTN_W / 2;
+        NAV.forEach(n => {
+          const h = HEAD_BTN_W * parseFloat(navBtns[n.page].dataset.ratio);
+          place(navBtns[n.page], HEAD_BTN_W, x, topY - h / 2);
+          fadeEl(navBtns[n.page], 1);
+          x += HEAD_BTN_W + HEAD_GAP;
+        });
+        const hh = HOME_W * parseFloat(homeBtn.dataset.ratio);
+        place(homeBtn, HOME_W, -0.5 + MARGIN + HOME_W / 2, topY - hh / 2);
+        fadeEl(homeBtn, 1);
+      }
+    }
+
+    /* ================= VIDEO & HALAMAN ================= */
+    let isTransitioning = false;
+
+    function playVideo(key, fromStart, useFade = true) {
+      const nextVid = vidEls[key];
+      const nextPlane = vidPlanes[key];
+
+      if (fromStart) nextVid.currentTime = 0;
+      if (targetVisible) nextVid.play().catch(e => console.warn("Gagal play", key, e));
+
+      if (!useFade) {
+        Object.keys(vidEls).forEach(k => {
+          if (k !== key) {
+            vidEls[k].pause();
+            vidPlanes[k].setAttribute("visible", false);
+            vidPlanes[k].setAttribute("material", "opacity", 0);
+          }
+        });
+        nextPlane.setAttribute("position", `0 0 ${Z_VIDEO}`);
+        nextPlane.setAttribute("material", "opacity", 1);
+        nextPlane.setAttribute("visible", true);
+        return;
+      }
+
+      isTransitioning = true;
+      // Taruh video baru sedikit di depan (Z_VIDEO + 0.005) agar tidak berkedip saat cross-fade
+      nextPlane.setAttribute("position", `0 0 ${Z_VIDEO + 0.005}`);
+      nextPlane.setAttribute("material", "opacity", 0);
+
+      fadeEl(nextPlane, 1, FADE_DUR, () => {
+        // Setelah video baru tampil penuh, sembunyikan & pause video lainnya
+        Object.keys(vidEls).forEach(k => {
+          if (k !== key) {
+            vidEls[k].pause();
+            vidPlanes[k].setAttribute("visible", false);
+            vidPlanes[k].setAttribute("material", "opacity", 0);
+          }
+        });
+        // Kembalikan posisi Z video aktif ke posisi normal
+        nextPlane.setAttribute("position", `0 0 ${Z_VIDEO}`);
+        isTransitioning = false;
+      });
+    }
+
+    function goTo(next) {
+      if (next === page || isTransitioning) return;
+      page = next;
+      playVideo(page, true, true);
+      layout();
+    }
+
+    /* ================= INIT ================= */
+    document.querySelector("a-scene").addEventListener("loaded", () => {
+      // Bidang video
+      Object.entries(VIDEOS).forEach(([k, sel]) => makeVideoPlane(k, sel));
+
+      // Tombol
+      NAV.forEach(n => { navBtns[n.page] = makeButton(n.img, n.page, () => goTo(n.page)); });
+      homeBtn = makeButton("#i-home", "home", () => goTo("menu"));
+      ratingBtn = makeRatingButton(RATING_TEXT, RATING_URL);
+
+      // Ambil rasio dari video menu
+      const menuVid = vidEls.menu;
+      const applyRatio = () => {
+        if (menuVid.videoWidth) { H = menuVid.videoHeight / menuVid.videoWidth; layout(); }
+      };
+      if (menuVid.readyState >= 1) applyRatio();
+      else menuVid.addEventListener("loadedmetadata", applyRatio, { once: true });
+
+      // Opening selesai -> masuk menu utama (looping)
+      vidEls.opening.addEventListener("ended", () => {
+        if (page === "opening") goTo("menu");
+      });
+
+      // Kondisi awal: tampilkan opening
+      vidPlanes.opening.setAttribute("material", "opacity", 1);
+      vidPlanes.opening.setAttribute("visible", true);
+      layout();
+
+      const target = $("#root");
+
+      target.addEventListener("targetFound", () => {
+        targetVisible = true;
+        playVideo(page, page === "opening", false);
+
+        // Munculkan tombol Beri Penilaian setelah 4 detik pertama kali AR terbuka
+        if (!ratingTriggered) {
+          ratingTriggered = true;
+          setTimeout(() => {
+            fadeEl(ratingBtn, 1, 600); // 600ms = fade-in perlahan
+          }, RATING_DELAY);
+        }
+      });
+
+      target.addEventListener("targetLost", () => {
+        targetVisible = false;
+        Object.values(vidEls).forEach(v => v.pause());
+      });
+    });
+  })();
+  </script>
+</body>
+</html>
