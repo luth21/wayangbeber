@@ -28,6 +28,15 @@
       <video id="v-sejarah" src="./sejarah.webm"  muted playsinline preload="auto" loop></video>
       <video id="v-jenis"   src="./jenis.webm"    muted playsinline preload="auto" loop></video>
       <video id="v-kisah"   src="./kisah.webm"    muted playsinline preload="auto" loop></video>
+      <!-- Video Timeline Perkembangan -->
+      <video id="v-tl1" src="./tl1.webm" muted playsinline preload="auto" loop></video>
+      <video id="v-tl2" src="./tl2.webm" muted playsinline preload="auto" loop></video>
+      <video id="v-tl3" src="./tl3.webm" muted playsinline preload="auto" loop></video>
+      <video id="v-tl4" src="./tl4.webm" muted playsinline preload="auto" loop></video>
+      <video id="v-tl5" src="./tl5.webm" muted playsinline preload="auto" loop></video>
+      <video id="v-tl6" src="./tl6.webm" muted playsinline preload="auto" loop></video>
+      <video id="v-tl7" src="./tl7.webm" muted playsinline preload="auto" loop></video>
+      <video id="v-tl8" src="./tl8.webm" muted playsinline preload="auto" loop></video>
 
       <!-- Tombol PNG -->
       <img id="i-sejarah" src="./btn-sejarah.png" />
@@ -423,23 +432,8 @@
       el.setAttribute("position", `${cx / 1918 - 0.5} ${(0.5 - cy / 604) * H} ${z}`);
     }
 
-    function getTlVideo(src) {
-      if (tlVidEls[src]) return tlVidEls[src];
-      const v = document.createElement("video");
-      v.muted = true;
-      v.loop = true;
-      v.playsInline = true;
-      v.preload = "auto";
-      v.crossOrigin = "anonymous";
-      v.setAttribute("muted", "");
-      v.setAttribute("playsinline", "");
-      v.setAttribute("webkit-playsinline", "");
-      v.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:0;top:0;";
-      v.src = src;
-      document.body.appendChild(v);
-      v.load(); // paksa browser mulai mengunduh & menyiapkan frame pertama
-      tlVidEls[src] = v;
-      return v;
+    function getTlVideo(index) {
+      return document.querySelector(`#v-tl${index + 1}`);
     }
 
     function renderTimeline() {
@@ -447,28 +441,16 @@
       drawTimelineRail(tlIndex);
       loadImageOrFallback(tl.text, item.teks, makeBoxDataUrl(`Teks ${tlIndex + 1}`, 1200, 750, { size: 64 }));
 
-      const v = getTlVideo(item.video);
-      const applyVideoTex = () => {
-        if (page !== "perkembangan" || TIMELINE[tlIndex] !== item) return;
-        if (!v._tex) {
-          v._tex = new AFRAME.THREE.VideoTexture(v);
-          v._tex.colorSpace = AFRAME.THREE.SRGBColorSpace;
-        }
-        const mesh = tl.video.getObject3D("mesh");
-        if (mesh && mesh.material) {
-          mesh.material.map = v._tex;
-          mesh.material.needsUpdate = true;
-        }
-        if (targetVisible) v.play().catch(() => {});
-      };
+      // Pause semua video timeline lain dulu
+      TIMELINE.forEach((_, i) => {
+        const vid = getTlVideo(i);
+        if (vid && i !== tlIndex) vid.pause();
+      });
 
-      // Kalau video sudah siap, LANGSUNG pasang tanpa memasang placeholder!
-      if (v.readyState >= 2) {
-        applyVideoTex();
-      } else {
-        // Hanya pasang placeholder jika video benar-benar belum selesai dimuat
-        tl.video.setAttribute("material", "src", makeBoxDataUrl(`Video ${tlIndex + 1}`, 1200, 750, { size: 64 }));
-        v.addEventListener("loadeddata", applyVideoTex, { once: true });
+      const v = getTlVideo(tlIndex);
+      if (v) {
+        // Pasang langsung via ID #v-tlX persis seperti video halaman utama!
+        tl.video.setAttribute("material", "src", `#v-tl${tlIndex + 1}`);
         if (targetVisible && page === "perkembangan") {
           v.play().catch(() => {});
         }
@@ -788,16 +770,24 @@
           if (page === "perkembangan") renderTimeline();
         });
       }
-      tl.video = makePlaceholderPlane(
-        makeBoxDataUrl("Video", 920, 576, { size: 64 }), 576 / 920, 4
-      );
+      tl.video = document.createElement("a-plane");
+      tl.video.setAttribute("material", {
+        shader: "flat",
+        color: "#FFFFFF",
+        transparent: true,
+        opacity: 0,
+        depthWrite: false
+      });
+      tl.video.setAttribute("visible", false);
+      tl.video.dataset.ratio = 576 / 920;
+      tl.video.object3D.renderOrder = 4;
+      $("#root").appendChild(tl.video);
       tl.text = makePlaceholderPlane(
         makeBoxDataUrl("Teks", 920, 576, { size: 64 }), 576 / 920, 4
       );
       // Preload gambar teks & thumbnail timeline di background sejak awal
       const tlLoader = new AFRAME.THREE.TextureLoader();
       // Preload video timeline pertama sejak awal agar langsung muncul tanpa placeholder
-      getTlVideo(TIMELINE[0].video);
       TIMELINE.forEach(item => {
         tlLoader.load(item.teks, tex => {
           tex.colorSpace = AFRAME.THREE.SRGBColorSpace;
@@ -828,7 +818,7 @@
       target.addEventListener("targetFound", () => {
         targetVisible = true;
         if (page === "perkembangan") {
-          const v = tlVidEls[TIMELINE[tlIndex].video];
+          const v = getTlVideo(tlIndex);
           if (v) v.play().catch(() => {});
         } else {
           playVideo(page, page === "opening", false);
@@ -845,7 +835,10 @@
       target.addEventListener("targetLost", () => {
         targetVisible = false;
         Object.values(vidEls).forEach(v => v.pause());
-        Object.values(tlVidEls).forEach(v => v.pause());
+        TIMELINE.forEach((_, i) => {
+          const v = getTlVideo(i);
+          if (v) v.pause();
+        });
       });
     });
   })();
