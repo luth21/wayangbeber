@@ -15,38 +15,39 @@
 </head>
 <body>
   <a-scene
+    loading-screen="enabled: false"
     mindar-image="imageTargetSrc: ./targets.mind;"
     color-space="sRGB"
     renderer="colorManagement: true"
     vr-mode-ui="enabled: false"
     device-orientation-permission-ui="enabled: false">
 
-    <a-assets timeout="30000">
-      <!-- Video (muted + playsinline supaya boleh autoplay di mobile) -->
+    <a-assets timeout="3000">
+      <!-- HANYA opening yang diunduh di awal -->
       <video id="v-opening" src="./opening.webm"  muted playsinline preload="auto"></video>
-      <video id="v-menu"    src="./menu-bg.webm"  muted playsinline preload="auto" loop></video>
-      <video id="v-sejarah" src="./sejarah.webm"  muted playsinline preload="auto" loop></video>
-      <video id="v-jenis"   src="./jenis.webm"    muted playsinline preload="auto" loop></video>
-      <video id="v-kisah"   src="./kisah.webm"    muted playsinline preload="auto" loop></video>
-      <!-- Video Timeline Perkembangan -->
-      <video id="v-tl1" src="./tl1.webm" muted playsinline preload="auto" loop></video>
-      <video id="v-tl2" src="./tl2.webm" muted playsinline preload="auto" loop></video>
-      <video id="v-tl3" src="./tl3.webm" muted playsinline preload="auto" loop></video>
-      <video id="v-tl4" src="./tl4.webm" muted playsinline preload="auto" loop></video>
-      <video id="v-tl5" src="./tl5.webm" muted playsinline preload="auto" loop></video>
-      <video id="v-tl6" src="./tl6.webm" muted playsinline preload="auto" loop></video>
-      <video id="v-tl7" src="./tl7.webm" muted playsinline preload="auto" loop></video>
-      <video id="v-tl8" src="./tl8.webm" muted playsinline preload="auto" loop></video>
 
-      <!-- Tombol PNG -->
+      <!-- Sisanya ditahan dulu (preload="none") agar tidak memblokir kamera -->
+      <video id="v-menu"    src="./menu-bg.webm"  muted playsinline preload="none" loop></video>
+      <video id="v-sejarah" src="./sejarah.webm"  muted playsinline preload="none" loop></video>
+      <video id="v-jenis"   src="./jenis.webm"    muted playsinline preload="none" loop></video>
+      <video id="v-kisah"   src="./kisah.webm"    muted playsinline preload="none" loop></video>
+
+      <video id="v-tl1" src="./tl1.webm" muted playsinline preload="none" loop></video>
+      <video id="v-tl2" src="./tl2.webm" muted playsinline preload="none" loop></video>
+      <video id="v-tl3" src="./tl3.webm" muted playsinline preload="none" loop></video>
+      <video id="v-tl4" src="./tl4.webm" muted playsinline preload="none" loop></video>
+      <video id="v-tl5" src="./tl5.webm" muted playsinline preload="none" loop></video>
+      <video id="v-tl6" src="./tl6.webm" muted playsinline preload="none" loop></video>
+      <video id="v-tl7" src="./tl7.webm" muted playsinline preload="none" loop></video>
+      <video id="v-tl8" src="./tl8.webm" muted playsinline preload="none" loop></video>
+
+      <!-- Tombol PNG & Background (kecil, tetap dimuat di awal) -->
       <img id="i-sejarah" src="./btn-sejarah.png" />
       <img id="i-jenis"   src="./btn-jenis.png" />
       <img id="i-kisah"   src="./btn-kisah.png" />
       <img id="i-home"    src="./btn-home.png" />
       <img id="i-perkembangan" src="./btn-perkembangan.png" />
       <img id="i-back"         src="./btn-back.png" />
-
-      <!-- Background halaman Perkembangan -->
       <img id="i-bg-perkembangan" src="./background.jpg" />
     </a-assets>
 
@@ -705,9 +706,37 @@
       });
     }
 
+    let menuPreloaded = false;
+    let allPreloaded = false;
+
+    function forcePreloadVideo(sel) {
+      const v = document.querySelector(sel);
+      if (!v || v.getAttribute("preload") === "auto") return;
+      v.setAttribute("preload", "auto");
+      v.load();
+    }
+
+    function preloadMenuVideo() {
+      if (menuPreloaded) return;
+      menuPreloaded = true;
+      forcePreloadVideo("#v-menu");
+    }
+
+    function preloadAllRemainingVideos() {
+      if (allPreloaded) return;
+      allPreloaded = true;
+      ["#v-sejarah", "#v-jenis", "#v-kisah",
+       "#v-tl1", "#v-tl2", "#v-tl3", "#v-tl4",
+       "#v-tl5", "#v-tl6", "#v-tl7", "#v-tl8"].forEach(forcePreloadVideo);
+    }
+
     function goTo(next) {
       if (next === page || isTransitioning) return;
       page = next;
+
+      if (page === "menu") {
+        preloadAllRemainingVideos(); // Mulai unduh semua sisa video di belakang layar!
+      }
 
       if (page === "perkembangan") {
         // Sembunyikan & pause video halaman sebelumnya
@@ -817,7 +846,10 @@
 
       target.addEventListener("targetFound", () => {
         targetVisible = true;
-        if (page === "perkembangan") {
+        if (page === "opening") {
+          playVideo("opening", true, false);
+          preloadMenuVideo(); // Mulai unduh video menu di belakang layar!
+        } else if (page === "perkembangan") {
           const v = getTlVideo(tlIndex);
           if (v) v.play().catch(() => {});
         } else {
