@@ -11,11 +11,45 @@
   <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
   <style>
     html, body { margin: 0; height: 100%; overflow: hidden; }
+    #loader { --p: 0; position: fixed; inset: 0; z-index: 100000; background: #fdd345; color: #c3380f;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      font-family: "Londrina Solid", sans-serif; text-align: center; transition: opacity .6s; }
+    #loader.out { opacity: 0; pointer-events: none; }
+    #loader h1 { margin: 0 0 24px; font-size: clamp(48px, 14vw, 88px); font-weight: 900; }
+    #loader h1 span { display: inline-block; animation: hop 1.2s ease-in-out infinite; }
+    #loader h1 span:nth-child(2) { animation-delay: .08s; }
+    #loader h1 span:nth-child(3) { animation-delay: .16s; }
+    #loader h1 span:nth-child(4) { animation-delay: .24s; }
+    #loader h1 span:nth-child(5) { animation-delay: .32s; }
+    #loader h1 span:nth-child(6) { animation-delay: .40s; }
+    #loader h1 span:nth-child(7) { animation-delay: .48s; }
+    @keyframes hop { 0%, 60%, 100% { transform: none; } 30% { transform: translateY(-14px) rotate(-5deg); } }
+    #scroll { position: relative; width: min(78vw, 420px); height: 76px; }
+    #paper { position: absolute; top: 8px; bottom: 8px; left: 0; width: calc(var(--p) * 100%);
+      border-block: 5px solid #c3380f; box-sizing: border-box;
+      background: radial-gradient(circle, #fdd345 0 5px, #c3380f 6px 8px, transparent 9px) 0 50% / 36px 36px repeat-x #fff3cf;
+      animation: roll 1s linear infinite; }
+    @keyframes roll { to { background-position: 36px 50%; } }
+    .rod { position: absolute; top: 0; width: 16px; height: 100%; margin-left: -8px; border-radius: 8px;
+      background: linear-gradient(90deg, #5a1a06, #c3380f 45%, #5a1a06); }
+    #rod-l { left: 0; }
+    #rod-r { left: calc(var(--p) * 100%); }
+    #pct { margin: 18px 0 0; font-size: 40px; }
+    #note { margin: 4px 24px 0; font-size: 22px; }
+    @media (prefers-reduced-motion: reduce) { #loader h1 span, #paper { animation: none; } }
   </style>
 </head>
 <body>
+  <div id="loader" role="status">
+    <h1 aria-label="Loading"><span>L</span><span>o</span><span>a</span><span>d</span><span>i</span><span>n</span><span>g</span></h1>
+    <div id="scroll"><div id="paper"></div><i class="rod" id="rod-l"></i><i class="rod" id="rod-r"></i></div>
+    <p id="pct">0%</p>
+    <p id="note">Membuka gulungan cerita…</p>
+  </div>
+
+  <template id="app">
   <a-scene
-    mindar-image="imageTargetSrc: ./targets.mind;"
+    mindar-image="imageTargetSrc: ./targets.mind; uiLoading: no;"
     color-space="sRGB"
     renderer="colorManagement: true"
     vr-mode-ui="enabled: false"
@@ -58,9 +92,10 @@
     <!-- Semua isi (video & tombol) dibuat lewat JS di dalam target ini -->
     <a-entity id="root" mindar-image-target="targetIndex: 0"></a-entity>
   </a-scene>
+  </template>
 
   <script>
-  (() => {
+  function startApp(blobs) {
     /* ================= KONFIGURASI ================= */
     const MARGIN = 0.03;          // jarak tombol dari tepi (satuan lebar target = 1)
     const MENU_BTN_W = 0.20;      // lebar tombol di menu utama
@@ -103,6 +138,7 @@
       video: `./tl${i + 1}.webm`,        // rasio 460:288 (mis. 920x576)
       teks:  `./tl${i + 1}-teks.webp`,   // rasio 460:288
     }));
+    TIMELINE.forEach(t => { t.teks = blobs[t.teks] || t.teks; });
 
     /* ================= STATE ================= */
     let page = "opening";        // opening -> menu | sejarah | jenis | kisah | perkembangan
@@ -212,7 +248,7 @@
       const r = h / 2;
 
       ctx.beginPath();
-      ctx.roundRect(pad, pad, w, h, r);
+      ctx.roundRect ? ctx.roundRect(pad, pad, w, h, r) : ctx.rect(pad, pad, w, h);
       ctx.fillStyle = "#FFFFFF";
       ctx.fill();
 
@@ -242,9 +278,7 @@
       el.addEventListener("click", () => {
         if (!el.object3D.visible || !targetVisible) return;
         pressFeedback(el);
-        setTimeout(() => {
-          window.open(url, "_blank");
-        }, 150);
+        window.open(url, "_blank");
       });
 
       el.object3D.renderOrder = 10;
@@ -438,7 +472,7 @@
 
     function renderTimeline() {
       const item = TIMELINE[tlIndex];
-      drawTimelineRail(tlIndex);
+      drawTimelineRail(railPos);
       loadImageOrFallback(tl.text, item.teks, makeBoxDataUrl(`Teks ${tlIndex + 1}`, 1200, 750, { size: 64 }));
 
       // Pause semua video timeline lain dulu
@@ -464,7 +498,7 @@
         Object.values(tl).forEach(el => fadeEl(el, 0, 200));
         fadeEl(prevBtn, 0, 200);
         fadeEl(nextBtn, 0, 200);
-        Object.values(tlVidEls).forEach(v => v.pause());
+        TIMELINE.forEach((_, i) => getTlVideo(i)?.pause());
         return;
       }
       if (tlIndex > 0) prevBtn.classList.add("clickable");
@@ -519,7 +553,7 @@
     function slideTimeline(step) {
       if (tlBusy || !TIMELINE[tlIndex + step]) return;
       tlBusy = true;
-      Object.values(tlVidEls).forEach(v => v.pause());
+      TIMELINE.forEach((_, i) => getTlVideo(i)?.pause());
 
       // 1. Geser rel nama timeline secara langsung (tanpa fade in/out!)
       animateRail(tlIndex + step, 420);
@@ -706,7 +740,7 @@
     }
 
     function goTo(next) {
-      if (next === page || isTransitioning) return;
+      if (next === page || isTransitioning || tlBusy) return;
       page = next;
 
       if (page === "perkembangan") {
@@ -716,6 +750,7 @@
           fadeEl(vidPlanes[k], 0, 200);
         });
         tlIndex = 0;
+        railPos = 0;
         renderTimeline();
         layout();
       } else {
@@ -740,11 +775,11 @@
 
       const prevFallback = makeBoxDataUrl("‹", 140, 140, { bg: "#FFC627", radius: 70, size: 95 });
       prevBtn = makePlaceholderPlane(prevFallback, 1, 10, () => slideTimeline(-1));
-      loadImageOrFallback(prevBtn, "./btn-prev.png", prevFallback);
+      loadImageOrFallback(prevBtn, blobs["./btn-prev.png"] || "./btn-prev.png", prevFallback);
 
       const nextFallback = makeBoxDataUrl("›", 140, 140, { bg: "#FFC627", radius: 70, size: 95 });
       nextBtn = makePlaceholderPlane(nextFallback, 1, 10, () => slideTimeline(1));
-      loadImageOrFallback(nextBtn, "./btn-next.png", nextFallback);
+      loadImageOrFallback(nextBtn, blobs["./btn-next.png"] || "./btn-next.png", nextFallback);
 
       tl.bg = document.createElement("a-plane");
       tl.bg.setAttribute("material", {
@@ -841,6 +876,82 @@
         });
       });
     });
+  }
+
+  /* ================= LOADING ================= */
+  (async () => {
+    const $ = s => document.querySelector(s);
+    const tpl = $("#app").content;
+    const media = [...tpl.querySelectorAll("a-assets [src]")];
+    const files = [...new Set([
+      ...media.map(el => el.getAttribute("src")),
+      "./targets.mind", "./btn-prev.png", "./btn-next.png",
+      ...Array.from({ length: 8 }, (_, i) => `./tl${i + 1}-teks.webp`)
+    ])];
+    const size = {}, got = {}, blobs = {};
+    let real = 0, shown = 0;
+
+    // Angka yang tampil mengejar progres asli dengan halus, tidak pernah mendahului
+    (function draw() {
+      shown += (real - shown) * 0.12;
+      if (real - shown < 0.002) shown = real;
+      $("#loader").style.setProperty("--p", shown);
+      $("#pct").textContent = Math.floor(shown * 100) + "%";
+      if ($("#loader").isConnected) requestAnimationFrame(draw);
+    })();
+
+    const update = () => {
+      const total = files.reduce((a, f) => a + size[f], 0);
+      const done = files.reduce((a, f) => a + Math.min(got[f], size[f]), 0);
+      real = Math.max(real, done / total);
+    };
+
+    // 1. Tanyakan ukuran tiap file
+    await Promise.all(files.map(async f => {
+      got[f] = 0;
+      try {
+        const r = await fetch(f, { method: "HEAD" });
+        size[f] = r.ok ? Number(r.headers.get("content-length")) || 500000 : 1;
+      } catch { size[f] = 500000; }
+    }));
+
+    // 2. Unduh sambil menghitung byte yang sudah masuk
+    await Promise.all(files.map(async f => {
+      try {
+        const r = await fetch(f);
+        if (!r.ok) throw new Error(r.status);
+        const reader = r.body.getReader(), parts = [];
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          parts.push(value);
+          got[f] += value.length;
+          update();
+        }
+        blobs[f] = URL.createObjectURL(new Blob(parts, { type: r.headers.get("content-type") || "" }));
+      } catch (e) { console.warn("Gagal memuat", f, e); }
+      got[f] = size[f];
+      update();
+    }));
+
+    await document.fonts?.load('400 52px "Londrina Solid"').catch(() => {});
+
+    // 3. Jalankan AR memakai file yang sudah terunduh
+    media.forEach(el => {
+      const f = el.getAttribute("src");
+      el.setAttribute("src", blobs[f] || f);
+    });
+    document.body.appendChild(document.importNode(tpl, true));
+    const scene = $("a-scene");
+    $("#note").textContent = "Menyiapkan kamera…";
+    scene.addEventListener("arReady", () => {
+      $("#loader").classList.add("out");
+      setTimeout(() => $("#loader").remove(), 600);
+    });
+    scene.addEventListener("arError", () => {
+      $("#note").textContent = "Kamera tidak bisa dibuka. Izinkan akses kamera, lalu muat ulang.";
+    });
+    startApp(blobs);
   })();
   </script>
 </body>
