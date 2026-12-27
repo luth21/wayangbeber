@@ -4,6 +4,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>AR Interaktif</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Londrina+Solid:wght@400;900&display=swap" rel="stylesheet">
   <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
   <style>
@@ -31,6 +34,11 @@
       <img id="i-jenis"   src="./btn-jenis.png" />
       <img id="i-kisah"   src="./btn-kisah.png" />
       <img id="i-home"    src="./btn-home.png" />
+      <img id="i-perkembangan" src="./btn-perkembangan.png" />
+      <img id="i-back"         src="./btn-back.png" />
+
+      <!-- Background halaman Perkembangan -->
+      <img id="i-bg-perkembangan" src="./background.jpg" />
     </a-assets>
 
     <!-- Kamera + raycaster dari sentuhan/klik layar -->
@@ -77,8 +85,18 @@
       kisah:   "#v-kisah"
     };
 
+    /* ================= KONTEN TIMELINE PERKEMBANGAN (FITUR BARU) ================= */
+    const TIMELINE = [
+      "Abad ke-9", "1145 M", "1224 M", "1316 M",
+      "1378 M", "1518 M", "1692-1735 M", "Zaman Modern"
+    ].map((label, i) => ({
+      label,
+      video: `./tl${i + 1}.webm`,        // rasio 460:288 (mis. 920x576)
+      teks:  `./tl${i + 1}-teks.webp`,   // rasio 460:288
+    }));
+
     /* ================= STATE ================= */
-    let page = "opening";        // opening -> menu | sejarah | jenis | kisah
+    let page = "opening";        // opening -> menu | sejarah | jenis | kisah | perkembangan
     let targetVisible = false;
     let H = 0.5625;              // tinggi bidang AR (lebar = 1), diambil dari rasio video menu
     const vidEls = {};           // page -> <video>
@@ -87,7 +105,18 @@
     let homeBtn = null;
 
     let ratingBtn = null;
-    let ratingTriggered = false; // Penanda supaya timer 4 detik hanya jalan sekali
+    let ratingTriggered = false; // Penanda supaya timer hanya jalan sekali
+
+    // State khusus fitur Perkembangan
+    let tlIndex = 0;
+    let tlBusy = false;
+    const tl = {};               // elemen plane untuk halaman perkembangan
+    const tlVidEls = {};         // cache <video> untuk timeline
+    const tlTexCache = {};       // cache tekstur gambar agar tidak loading ulang
+    let moreBtn = null;          // tombol "Perkembangan" di halaman sejarah
+    let backBtn = null;          // tombol kembali di halaman perkembangan
+    let prevBtn = null;          // tombol panah kiri timeline
+    let nextBtn = null;          // tombol panah kanan timeline
 
     const $ = s => document.querySelector(s);
 
@@ -136,7 +165,6 @@
       setTimeout(() => el.object3D.scale.set(1, 1, 1), 120);
     }
 
-    // TARUH DI SINI (sejajar dengan fungsi pressFeedback, bukan di dalamnya)
     const FADE_DUR = 350; // Durasi fade dalam milidetik (350ms = 0.35 detik)
 
     function fadeEl(el, toOpacity, duration = FADE_DUR, onDone) {
@@ -164,7 +192,6 @@
     }
 
     function makeRatingButton(text, url) {
-      // 1. Buat gambar tombol rounded putih + teks biru via Canvas
       const canvas = document.createElement("canvas");
       canvas.width = 512;
       canvas.height = 140;
@@ -173,27 +200,23 @@
       const pad = 10;
       const w = canvas.width - pad * 2;
       const h = canvas.height - pad * 2;
-      const r = h / 2; // Sudut melengkung penuh (pill/rounded)
+      const r = h / 2;
 
-      // Gambar kotak putih rounded
       ctx.beginPath();
       ctx.roundRect(pad, pad, w, h, r);
       ctx.fillStyle = "#FFFFFF";
       ctx.fill();
 
-      // (Opsional) Garis tepi biru tipis agar tetap terlihat jelas jika background video terang
       ctx.lineWidth = 4;
       ctx.strokeStyle = "#1A73E8";
       ctx.stroke();
 
-      // Gambar teks biru di tengah
       ctx.fillStyle = "#1A73E8";
       ctx.font = "bold 46px sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 2);
 
-      // 2. Pasang hasil canvas ke A-Frame plane
       const el = document.createElement("a-plane");
       el.classList.add("clickable");
       el.setAttribute("material", {
@@ -220,7 +243,353 @@
       return el;
     }
 
-      /* ================= LAYOUT TOMBOL ================= */
+    /* ================= ALAT BANTU KHUSUS PLACEHOLDER PERKEMBANGAN ================= */
+    function makeBoxDataUrl(text, w, h, { bg = "#FFF6DC", color = "#B8320A", radius = 24, size = 40 } = {}) {
+      const c = document.createElement("canvas");
+      c.width = w; c.height = h;
+      const ctx = c.getContext("2d");
+      ctx.beginPath();
+      ctx.moveTo(radius, 0);
+      ctx.arcTo(w, 0, w, h, radius);
+      ctx.arcTo(w, h, 0, h, radius);
+      ctx.arcTo(0, h, 0, 0, radius);
+      ctx.arcTo(0, 0, w, 0, radius);
+      ctx.fillStyle = bg; ctx.fill();
+      if (text) {
+        ctx.fillStyle = color;
+        ctx.font = `${size}px "Londrina Solid", sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(text, w / 2, h / 2, w - 24);
+      }
+      return c.toDataURL("image/png");
+    }
+
+    // Gambar semua kotak label timeline berjejer horizontal pada 1 canvas lebar
+    // currentPos bisa berupa angka desimal (mis. 0.5 saat sedang bergeser dari 0 ke 1)
+    let railCanvas = null;
+    let railCtx = null;
+    let railTex = null;
+    let railPos = 0; // posisi aktif saat ini (0 = Abad ke-9, 1 = 1145 M, dst.)
+
+    function drawTimelineRail(currentPos) {
+      if (!railCanvas) {
+        railCanvas = document.createElement("canvas");
+        railCanvas.width = 1918;
+        railCanvas.height = 148;
+        railCtx = railCanvas.getContext("2d");
+      }
+
+      const ctx = railCtx;
+      const cw = railCanvas.width;
+      const ch = railCanvas.height;
+      ctx.clearRect(0, 0, cw, ch);
+
+      const boxW = 200;   // lebar tiap kotak label
+      const boxH = 73;   // tinggi tiap kotak label
+      const gap = 180;    // jarak antar kotak label di rel
+      const stepPx = boxW + gap;
+      const centerX = cw / 2;
+      const cy = (ch - boxH) / 2;
+
+      TIMELINE.forEach((item, i) => {
+        const dist = i - currentPos;
+        const x = centerX + dist * stepPx - boxW / 2;
+
+        // Lewati jika sudah jauh di luar layar
+        if (x + boxW < -40 || x > cw + 40) return;
+
+        // Kotak aktif di tengah tetap tajam & solid (tidak pakai fade)
+        const isCenter = Math.abs(dist) < 0.05;
+        const r = 24;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(x + r, cy);
+        ctx.arcTo(x + boxW, cy, x + boxW, cy + boxH, r);
+        ctx.arcTo(x + boxW, cy + boxH, x, cy + boxH, r);
+        ctx.arcTo(x, cy + boxH, x, cy, r);
+        ctx.arcTo(x, cy, x + boxW, cy, r);
+        ctx.fillStyle = isCenter ? "#FFD04D" : "#FFF6DC";
+        ctx.fill();
+
+        // Teks label
+        ctx.fillStyle = "#B8320A";
+        ctx.font = `40px "Londrina Solid", sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(item.label, x + boxW / 2, cy + boxH / 2 + 2, boxW - 28);
+        ctx.restore();
+      });
+
+      if (!railTex) {
+        railTex = new AFRAME.THREE.CanvasTexture(railCanvas);
+        railTex.colorSpace = AFRAME.THREE.SRGBColorSpace;
+        const mesh = tl.label.getObject3D("mesh");
+        if (mesh && mesh.material) {
+          mesh.material.map = railTex;
+          mesh.material.needsUpdate = true;
+        }
+      } else {
+        railTex.needsUpdate = true;
+      }
+    }
+
+    function animateRail(toIndex, duration = 420) {
+      const fromPos = railPos;
+      const start = performance.now();
+
+      function stepAnim(now) {
+        const t = Math.min((now - start) / duration, 1);
+        // Easing ease-out cubic supaya terasa seperti rel yang meluncur lalu berhenti halus
+        const ease = 1 - Math.pow(1 - t, 3);
+        railPos = fromPos + (toIndex - fromPos) * ease;
+        drawTimelineRail(railPos);
+
+        if (t < 1) {
+          requestAnimationFrame(stepAnim);
+        } else {
+          railPos = toIndex;
+          drawTimelineRail(railPos);
+        }
+      }
+      requestAnimationFrame(stepAnim);
+    }
+
+    function makePlaceholderPlane(srcUrl, ratio, order, onClick) {
+      const el = document.createElement("a-plane");
+      el.setAttribute("material", {
+        shader: "flat",
+        src: srcUrl,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false
+      });
+      el.setAttribute("visible", false);
+      el.dataset.ratio = ratio;
+      el.object3D.renderOrder = order;
+      if (onClick) {
+        el.classList.add("clickable");
+        el.addEventListener("click", () => {
+          if (!el.object3D.visible || !targetVisible || tlBusy) return;
+          pressFeedback(el);
+          onClick();
+        });
+      }
+      $("#root").appendChild(el);
+      return el;
+    }
+
+    // Jika file gambar sudah dibuat, otomatis mengganti placeholder
+    function applyTex(el, tex) {
+      const mesh = el.getObject3D("mesh");
+      if (mesh && mesh.material) {
+        mesh.material.map = tex;
+        mesh.material.needsUpdate = true;
+      }
+      el.dataset.ratio = tex.image.height / tex.image.width;
+    }
+
+    function loadImageOrFallback(el, src, fallbackUrl) {
+      el.dataset.src = src;
+
+      // Jika sudah ada di cache, langsung pasang seketika tanpa placeholder!
+      if (tlTexCache[src]) {
+        applyTex(el, tlTexCache[src]);
+        return;
+      }
+
+      el.setAttribute("material", "src", fallbackUrl);
+
+      const loader = new AFRAME.THREE.TextureLoader();
+      loader.load(
+        src,
+        tex => {
+          tex.colorSpace = AFRAME.THREE.SRGBColorSpace;
+          tlTexCache[src] = tex; // simpan ke cache
+          if (el.dataset.src !== src) return;
+          applyTex(el, tex);
+          layout();
+        },
+        undefined,
+        () => {}
+      );
+    }
+
+    // Posisi elemen perkembangan memakai referensi desain 1918 x 604
+    function placePx(el, cx, cy, w, h, z = Z_VIDEO + 0.01) {
+      el.setAttribute("width", w / 1918);
+      el.setAttribute("height", (h / 604) * H);
+      el.setAttribute("position", `${cx / 1918 - 0.5} ${(0.5 - cy / 604) * H} ${z}`);
+    }
+
+    function getTlVideo(src) {
+      if (tlVidEls[src]) return tlVidEls[src];
+      const v = document.createElement("video");
+      v.muted = true;
+      v.loop = true;
+      v.playsInline = true;
+      v.preload = "auto";
+      v.crossOrigin = "anonymous";
+      v.setAttribute("muted", "");
+      v.setAttribute("playsinline", "");
+      v.setAttribute("webkit-playsinline", "");
+      v.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:0;top:0;";
+      v.src = src;
+      document.body.appendChild(v);
+      v.load(); // paksa browser mulai mengunduh & menyiapkan frame pertama
+      tlVidEls[src] = v;
+      return v;
+    }
+
+    function renderTimeline() {
+      const item = TIMELINE[tlIndex];
+      drawTimelineRail(tlIndex);
+      loadImageOrFallback(tl.text, item.teks, makeBoxDataUrl(`Teks ${tlIndex + 1}`, 1200, 750, { size: 64 }));
+
+      const v = getTlVideo(item.video);
+      const applyVideoTex = () => {
+        if (page !== "perkembangan" || TIMELINE[tlIndex] !== item) return;
+        if (!v._tex) {
+          v._tex = new AFRAME.THREE.VideoTexture(v);
+          v._tex.colorSpace = AFRAME.THREE.SRGBColorSpace;
+        }
+        const mesh = tl.video.getObject3D("mesh");
+        if (mesh && mesh.material) {
+          mesh.material.map = v._tex;
+          mesh.material.needsUpdate = true;
+        }
+        if (targetVisible) v.play().catch(() => {});
+      };
+
+      // Kalau video sudah siap, LANGSUNG pasang tanpa memasang placeholder!
+      if (v.readyState >= 2) {
+        applyVideoTex();
+      } else {
+        // Hanya pasang placeholder jika video benar-benar belum selesai dimuat
+        tl.video.setAttribute("material", "src", makeBoxDataUrl(`Video ${tlIndex + 1}`, 1200, 750, { size: 64 }));
+        v.addEventListener("loadeddata", applyVideoTex, { once: true });
+        if (targetVisible && page === "perkembangan") {
+          v.play().catch(() => {});
+        }
+      }
+    }
+
+    function showTimelineElements(visible) {
+      if (!visible) {
+        prevBtn.classList.remove("clickable");
+        nextBtn.classList.remove("clickable");
+        Object.values(tl).forEach(el => fadeEl(el, 0, 200));
+        fadeEl(prevBtn, 0, 200);
+        fadeEl(nextBtn, 0, 200);
+        Object.values(tlVidEls).forEach(v => v.pause());
+        return;
+      }
+      if (tlIndex > 0) prevBtn.classList.add("clickable");
+      else prevBtn.classList.remove("clickable");
+
+      if (tlIndex < TIMELINE.length - 1) nextBtn.classList.add("clickable");
+      else nextBtn.classList.remove("clickable");
+
+      fadeEl(tl.bg, 1);
+      fadeEl(tl.line, 1);
+      fadeEl(tl.label, 1);
+      fadeEl(tl.video, 1);
+      fadeEl(tl.text, 1);
+      fadeEl(prevBtn, tlIndex > 0 ? 1 : 0);
+      fadeEl(nextBtn, tlIndex < TIMELINE.length - 1 ? 1 : 0);
+    }
+
+    // Helper untuk animasi fade + geser sumbu X secara bersamaan
+    // Simpan ID animasi per elemen agar animasi lama tidak menimpa animasi baru
+    function animateSlide(el, fromX, toX, fromOp, toOp, duration = 260, onDone) {
+      const myId = (el._animId = (el._animId || 0) + 1);
+      const start = performance.now();
+      const pos = el.getAttribute("position");
+      const y = pos.y;
+      const z = pos.z;
+
+      if (toOp > 0) el.setAttribute("visible", true);
+
+      function stepAnim(now) {
+        // Jika ada animasi baru pada elemen ini, hentikan animasi lama seketika!
+        if (el._animId !== myId) return;
+
+        const t = Math.min((now - start) / duration, 1);
+        const ease = 1 - Math.pow(1 - t, 3);
+
+        const curX = fromX + (toX - fromX) * ease;
+        const curOp = fromOp + (toOp - fromOp) * ease;
+
+        el.setAttribute("position", `${curX} ${y} ${z}`);
+        el.setAttribute("material", "opacity", curOp);
+
+        if (t < 1) {
+          requestAnimationFrame(stepAnim);
+        } else {
+          if (toOp <= 0) el.setAttribute("visible", false);
+          if (onDone) onDone();
+        }
+      }
+      requestAnimationFrame(stepAnim);
+    }
+
+    function slideTimeline(step) {
+      if (tlBusy || !TIMELINE[tlIndex + step]) return;
+      tlBusy = true;
+      Object.values(tlVidEls).forEach(v => v.pause());
+
+      // 1. Geser rel nama timeline secara langsung (tanpa fade in/out!)
+      animateRail(tlIndex + step, 420);
+
+      const SLIDE_DIST = 0.08;
+      const exitOffset = step > 0 ? -SLIDE_DIST : SLIDE_DIST;
+      const enterOffset = -exitOffset;
+
+      // Video & teks tetap pakai animasi fade + geser
+      const content = [tl.video, tl.text];
+      const baseX = [
+        629 / 1918 - 0.5,   // tl.video
+        1289 / 1918 - 0.5   // tl.text
+      ];
+
+      content.forEach((el, i) => {
+        const mat = el.getAttribute("material") || {};
+        const curOp = el.object3D.visible ? (mat.opacity ?? 1) : 0;
+        if (curOp > 0) {
+          animateSlide(el, baseX[i], baseX[i] + exitOffset, curOp, 0, 200);
+        }
+      });
+
+      setTimeout(() => {
+        tlIndex += step;
+        renderTimeline();
+
+        if (tlIndex > 0) prevBtn.classList.add("clickable");
+        else prevBtn.classList.remove("clickable");
+
+        if (tlIndex < TIMELINE.length - 1) nextBtn.classList.add("clickable");
+        else nextBtn.classList.remove("clickable");
+
+        fadeEl(prevBtn, tlIndex > 0 ? 1 : 0, 200);
+        fadeEl(nextBtn, tlIndex < TIMELINE.length - 1 ? 1 : 0, 200);
+
+        content.forEach((el, i) => {
+          const y = el.getAttribute("position").y;
+          const z = el.getAttribute("position").z;
+          el.setAttribute("visible", true);
+          el.setAttribute("position", `${baseX[i] + enterOffset} ${y} ${z}`);
+          el.setAttribute("material", "opacity", 0);
+          animateSlide(el, baseX[i] + enterOffset, baseX[i], 0, 1, 260);
+        });
+
+        setTimeout(() => {
+          tlBusy = false;
+        }, 280);
+      }, 220);
+    }
+
+    /* ================= LAYOUT TOMBOL ================= */
     function layout() {
       Object.values(vidPlanes).forEach(p => p.setAttribute("height", H));
 
@@ -233,10 +602,28 @@
         ratingBtn.setAttribute("position", `${RATING_X} ${ry} ${Z_BTN}`);
       }
 
+      // Posisi elemen fitur Perkembangan (diperlebar tanpa thumbnail)
+      if (tl.bg) {
+        placePx(tl.bg, 959, 302, 1918, 604, Z_VIDEO);
+        placePx(tl.line, 959, 145, 1918, 10, Z_VIDEO + 0.005);
+        placePx(tl.label, 959, 145, 1918, 148, Z_VIDEO + 0.01);
+
+        // Video & Teks diperlebar dari 460x288 menjadi 600x375
+        placePx(tl.video, 629, 385, 600, 375, Z_VIDEO + 0.01);
+        placePx(tl.text, 1289, 385, 600, 375, Z_VIDEO + 0.01);
+
+        // Tombol panah digeser ke tepi kiri & kanan
+        placePx(prevBtn, 160, 385, 90, 90, Z_BTN);
+        placePx(nextBtn, 1758, 385, 90, 90, Z_BTN);
+      }
+
       const showButtons = page !== "opening";
       if (!showButtons) {
         NAV.forEach(n => fadeEl(navBtns[n.page], 0, 200));
         fadeEl(homeBtn, 0, 200);
+        if (moreBtn) fadeEl(moreBtn, 0, 200);
+        if (backBtn) fadeEl(backBtn, 0, 200);
+        showTimelineElements(false);
         return;
       }
 
@@ -250,7 +637,10 @@
           fadeEl(navBtns[n.page], 1);
           top -= hs[i] + MENU_GAP;
         });
-        fadeEl(homeBtn, 0, 200); // Sembunyikan tombol home dengan fade di menu
+        fadeEl(homeBtn, 0, 200);
+        fadeEl(moreBtn, 0, 200);
+        fadeEl(backBtn, 0, 200);
+        showTimelineElements(false);
       } else {
         const total = HEAD_BTN_W * NAV.length + HEAD_GAP * (NAV.length - 1);
         const topY = H / 2 - MARGIN + 0.03;
@@ -261,9 +651,34 @@
           fadeEl(navBtns[n.page], 1);
           x += HEAD_BTN_W + HEAD_GAP;
         });
+
         const hh = HOME_W * parseFloat(homeBtn.dataset.ratio);
         place(homeBtn, HOME_W, -0.5 + MARGIN + HOME_W / 2, topY - hh / 2);
-        fadeEl(homeBtn, 1);
+        place(backBtn, HOME_W, -0.5 + MARGIN + HOME_W / 2, topY - hh / 2);
+
+        const mh = 0.14 * parseFloat(moreBtn.dataset.ratio);
+        place(moreBtn, 0.14, 0.5 - MARGIN - 0.07, topY - mh / 2);
+
+        if (page === "perkembangan") {
+          homeBtn.classList.remove("clickable");
+          backBtn.classList.add("clickable");
+          moreBtn.classList.remove("clickable");
+
+          fadeEl(homeBtn, 0, 200);
+          fadeEl(backBtn, 1);
+          fadeEl(moreBtn, 0, 200);
+          showTimelineElements(true);
+        } else {
+          homeBtn.classList.add("clickable");
+          backBtn.classList.remove("clickable");
+          if (page === "sejarah") moreBtn.classList.add("clickable");
+          else moreBtn.classList.remove("clickable");
+
+          fadeEl(homeBtn, 1);
+          fadeEl(backBtn, 0, 200);
+          fadeEl(moreBtn, page === "sejarah" ? 1 : 0, 200);
+          showTimelineElements(false);
+        }
       }
     }
 
@@ -292,12 +707,10 @@
       }
 
       isTransitioning = true;
-      // Taruh video baru sedikit di depan (Z_VIDEO + 0.005) agar tidak berkedip saat cross-fade
       nextPlane.setAttribute("position", `0 0 ${Z_VIDEO + 0.005}`);
       nextPlane.setAttribute("material", "opacity", 0);
 
       fadeEl(nextPlane, 1, FADE_DUR, () => {
-        // Setelah video baru tampil penuh, sembunyikan & pause video lainnya
         Object.keys(vidEls).forEach(k => {
           if (k !== key) {
             vidEls[k].pause();
@@ -305,7 +718,6 @@
             vidPlanes[k].setAttribute("material", "opacity", 0);
           }
         });
-        // Kembalikan posisi Z video aktif ke posisi normal
         nextPlane.setAttribute("position", `0 0 ${Z_VIDEO}`);
         isTransitioning = false;
       });
@@ -314,19 +726,84 @@
     function goTo(next) {
       if (next === page || isTransitioning) return;
       page = next;
-      playVideo(page, true, true);
-      layout();
+
+      if (page === "perkembangan") {
+        // Sembunyikan & pause video halaman sebelumnya
+        Object.keys(vidEls).forEach(k => {
+          vidEls[k].pause();
+          fadeEl(vidPlanes[k], 0, 200);
+        });
+        tlIndex = 0;
+        renderTimeline();
+        layout();
+      } else {
+        playVideo(page, true, true);
+        layout();
+      }
     }
 
     /* ================= INIT ================= */
     document.querySelector("a-scene").addEventListener("loaded", () => {
-      // Bidang video
+      // Bidang video utama (ASLI dari index ORIGINAL)
       Object.entries(VIDEOS).forEach(([k, sel]) => makeVideoPlane(k, sel));
 
-      // Tombol
+      // Tombol utama (ASLI dari index ORIGINAL)
       NAV.forEach(n => { navBtns[n.page] = makeButton(n.img, n.page, () => goTo(n.page)); });
       homeBtn = makeButton("#i-home", "home", () => goTo("menu"));
       ratingBtn = makeRatingButton(RATING_TEXT, RATING_URL);
+
+      moreBtn = makeButton("#i-perkembangan", "perkembangan", () => goTo("perkembangan"));
+
+      backBtn = makeButton("#i-back", "back", () => goTo("sejarah"));
+
+      const prevFallback = makeBoxDataUrl("‹", 140, 140, { bg: "#FFC627", radius: 70, size: 95 });
+      prevBtn = makePlaceholderPlane(prevFallback, 1, 10, () => slideTimeline(-1));
+      loadImageOrFallback(prevBtn, "./btn-prev.png", prevFallback);
+
+      const nextFallback = makeBoxDataUrl("›", 140, 140, { bg: "#FFC627", radius: 70, size: 95 });
+      nextBtn = makePlaceholderPlane(nextFallback, 1, 10, () => slideTimeline(1));
+      loadImageOrFallback(nextBtn, "./btn-next.png", nextFallback);
+
+      tl.bg = document.createElement("a-plane");
+      tl.bg.setAttribute("material", {
+        shader: "flat",
+        src: "#i-bg-perkembangan",
+        transparent: true,
+        opacity: 0,
+        depthWrite: false
+      });
+      tl.bg.setAttribute("visible", false);
+      tl.bg.object3D.renderOrder = 0;
+      $("#root").appendChild(tl.bg);
+
+      tl.line = makePlaceholderPlane(
+        makeBoxDataUrl("", 64, 8, { bg: "#FFFFFF", radius: 0 }), 8 / 64, 3
+      );
+      tl.label = makePlaceholderPlane(
+        makeBoxDataUrl("", 536, 148, { bg: "#FFFFFF", size: 52 }), 148 / 536, 4
+      );
+      // Paksa browser memuat font Londrina Solid di awal agar canvas tidak telat render
+      if (document.fonts) {
+        document.fonts.load('400 52px "Londrina Solid"').then(() => {
+          if (page === "perkembangan") renderTimeline();
+        });
+      }
+      tl.video = makePlaceholderPlane(
+        makeBoxDataUrl("Video", 920, 576, { size: 64 }), 576 / 920, 4
+      );
+      tl.text = makePlaceholderPlane(
+        makeBoxDataUrl("Teks", 920, 576, { size: 64 }), 576 / 920, 4
+      );
+      // Preload gambar teks & thumbnail timeline di background sejak awal
+      const tlLoader = new AFRAME.THREE.TextureLoader();
+      // Preload video timeline pertama sejak awal agar langsung muncul tanpa placeholder
+      getTlVideo(TIMELINE[0].video);
+      TIMELINE.forEach(item => {
+        tlLoader.load(item.teks, tex => {
+          tex.colorSpace = AFRAME.THREE.SRGBColorSpace;
+          tlTexCache[item.teks] = tex;
+        }, undefined, () => {});
+      });
 
       // Ambil rasio dari video menu
       const menuVid = vidEls.menu;
@@ -350,13 +827,17 @@
 
       target.addEventListener("targetFound", () => {
         targetVisible = true;
-        playVideo(page, page === "opening", false);
+        if (page === "perkembangan") {
+          const v = tlVidEls[TIMELINE[tlIndex].video];
+          if (v) v.play().catch(() => {});
+        } else {
+          playVideo(page, page === "opening", false);
+        }
 
-        // Munculkan tombol Beri Penilaian setelah 4 detik pertama kali AR terbuka
         if (!ratingTriggered) {
           ratingTriggered = true;
           setTimeout(() => {
-            fadeEl(ratingBtn, 1, 600); // 600ms = fade-in perlahan
+            fadeEl(ratingBtn, 1, 600);
           }, RATING_DELAY);
         }
       });
@@ -364,6 +845,7 @@
       target.addEventListener("targetLost", () => {
         targetVisible = false;
         Object.values(vidEls).forEach(v => v.pause());
+        Object.values(tlVidEls).forEach(v => v.pause());
       });
     });
   })();
