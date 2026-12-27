@@ -672,38 +672,51 @@
       const nextVid = vidEls[key];
       const nextPlane = vidPlanes[key];
 
-      if (fromStart) nextVid.currentTime = 0;
-      if (targetVisible) nextVid.play().catch(e => console.warn("Gagal play", key, e));
+      const startShow = () => {
+        if (fromStart) nextVid.currentTime = 0;
+        if (targetVisible) nextVid.play().catch(e => console.warn("Gagal play", key, e));
 
-      if (!useFade) {
-        Object.keys(vidEls).forEach(k => {
-          if (k !== key) {
-            vidEls[k].pause();
-            vidPlanes[k].setAttribute("visible", false);
-            vidPlanes[k].setAttribute("material", "opacity", 0);
-          }
+        if (!useFade) {
+          Object.keys(vidEls).forEach(k => {
+            if (k !== key) {
+              vidEls[k].pause();
+              vidPlanes[k].setAttribute("visible", false);
+              vidPlanes[k].setAttribute("material", "opacity", 0);
+            }
+          });
+          nextPlane.setAttribute("position", `0 0 ${Z_VIDEO}`);
+          nextPlane.setAttribute("material", "opacity", 1);
+          nextPlane.setAttribute("visible", true);
+          return;
+        }
+
+        isTransitioning = true;
+        nextPlane.setAttribute("position", `0 0 ${Z_VIDEO + 0.005}`);
+        nextPlane.setAttribute("material", "opacity", 0);
+
+        fadeEl(nextPlane, 1, FADE_DUR, () => {
+          Object.keys(vidEls).forEach(k => {
+            if (k !== key) {
+              vidEls[k].pause();
+              vidPlanes[k].setAttribute("visible", false);
+              vidPlanes[k].setAttribute("material", "opacity", 0);
+            }
+          });
+          nextPlane.setAttribute("position", `0 0 ${Z_VIDEO}`);
+          isTransitioning = false;
         });
-        nextPlane.setAttribute("position", `0 0 ${Z_VIDEO}`);
-        nextPlane.setAttribute("material", "opacity", 1);
-        nextPlane.setAttribute("visible", true);
-        return;
+      };
+
+      // Kalau video sudah siap, langsung tampil & transisi
+      if (nextVid.readyState >= 2) {
+        startShow();
+      } else {
+        // Kalau belum siap, biarkan video lama tetap tampil (tidak jadi layar hitam!)
+        // lalu transisi otomatis begitu frame pertama siap
+        nextVid.setAttribute("preload", "auto");
+        nextVid.addEventListener("canplay", startShow, { once: true });
+        nextVid.load();
       }
-
-      isTransitioning = true;
-      nextPlane.setAttribute("position", `0 0 ${Z_VIDEO + 0.005}`);
-      nextPlane.setAttribute("material", "opacity", 0);
-
-      fadeEl(nextPlane, 1, FADE_DUR, () => {
-        Object.keys(vidEls).forEach(k => {
-          if (k !== key) {
-            vidEls[k].pause();
-            vidPlanes[k].setAttribute("visible", false);
-            vidPlanes[k].setAttribute("material", "opacity", 0);
-          }
-        });
-        nextPlane.setAttribute("position", `0 0 ${Z_VIDEO}`);
-        isTransitioning = false;
-      });
     }
 
     let menuPreloaded = false;
@@ -722,12 +735,37 @@
       forcePreloadVideo("#v-menu");
     }
 
+    let allPreloaded = false;
+
     function preloadAllRemainingVideos() {
       if (allPreloaded) return;
       allPreloaded = true;
-      ["#v-sejarah", "#v-jenis", "#v-kisah",
-       "#v-tl1", "#v-tl2", "#v-tl3", "#v-tl4",
-       "#v-tl5", "#v-tl6", "#v-tl7", "#v-tl8"].forEach(forcePreloadVideo);
+
+      const queue = [
+        "#v-sejarah", "#v-jenis", "#v-kisah",
+        "#v-tl1", "#v-tl2", "#v-tl3", "#v-tl4",
+        "#v-tl5", "#v-tl6", "#v-tl7", "#v-tl8"
+      ];
+
+      function loadNext(i) {
+        if (i >= queue.length) return;
+        const v = document.querySelector(queue[i]);
+        if (!v) return loadNext(i + 1);
+
+        // Kalau sudah terunduh, langsung lanjut ke video berikutnya
+        if (v.readyState >= 3) {
+          loadNext(i + 1);
+          return;
+        }
+
+        v.setAttribute("preload", "auto");
+        const next = () => loadNext(i + 1);
+        v.addEventListener("canplaythrough", next, { once: true });
+        v.addEventListener("error", next, { once: true });
+        v.load();
+      }
+
+      loadNext(0);
     }
 
     function goTo(next) {
