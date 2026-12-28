@@ -308,6 +308,43 @@
       return c.toDataURL("image/png");
     }
 
+    function makeArrowBtnDataUrl(dir = "next", { bg = "#FFC627", color = "#B8320A", lineWidth = 18 } = {}) {
+      const s = 140;
+      const c = document.createElement("canvas");
+      c.width = s; c.height = s;
+      const ctx = c.getContext("2d");
+
+      // Lingkaran background
+      ctx.beginPath();
+      ctx.arc(s / 2, s / 2, s / 2, 0, Math.PI * 2);
+      ctx.fillStyle = bg;
+      ctx.fill();
+
+      // Garis panah tebal (chevron)
+      ctx.beginPath();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = lineWidth;      // <-- atur ketebalan di sini
+      ctx.lineCap = "round";          // ujung garis membulat
+      ctx.lineJoin = "round";         // sudut panah membulat
+
+      const cx = s / 2;
+      const cy = s / 2;
+      const arm = 26;                 // panjang sayap panah
+
+      if (dir === "prev") {
+        ctx.moveTo(cx + 10, cy - arm);
+        ctx.lineTo(cx - 16, cy);
+        ctx.lineTo(cx + 10, cy + arm);
+      } else {
+        ctx.moveTo(cx - 10, cy - arm);
+        ctx.lineTo(cx + 16, cy);
+        ctx.lineTo(cx - 10, cy + arm);
+      }
+      ctx.stroke();
+
+      return c.toDataURL("image/png");
+    }
+
     // Gambar semua kotak label timeline berjejer horizontal pada 1 canvas lebar
     // currentPos bisa berupa angka desimal (mis. 0.5 saat sedang bergeser dari 0 ke 1)
     let railCanvas = null;
@@ -785,13 +822,13 @@
 
       backBtn = makeButton("#i-back", "back", () => goTo("sejarah"));
 
-      const prevFallback = makeBoxDataUrl("‹", 140, 140, { bg: "#FFC627", radius: 70, size: 95 });
+      const prevFallback = makeArrowBtnDataUrl("prev", { bg: "#FFC627", color: "#B8320A", lineWidth: 18 });
       prevBtn = makePlaceholderPlane(prevFallback, 1, 10, () => slideTimeline(-1));
-      loadImageOrFallback(prevBtn, blobs["./btn-prev.png"] || "./btn-prev.png", prevFallback);
+      loadImageOrFallback(prevBtn, "./btn-prev.png", prevFallback);
 
-      const nextFallback = makeBoxDataUrl("›", 140, 140, { bg: "#FFC627", radius: 70, size: 95 });
+      const nextFallback = makeArrowBtnDataUrl("next", { bg: "#FFC627", color: "#B8320A", lineWidth: 18 });
       nextBtn = makePlaceholderPlane(nextFallback, 1, 10, () => slideTimeline(1));
-      loadImageOrFallback(nextBtn, blobs["./btn-next.png"] || "./btn-next.png", nextFallback);
+      loadImageOrFallback(nextBtn, "./btn-next.png", nextFallback);
 
       tl.bg = document.createElement("a-plane");
       tl.bg.setAttribute("material", {
