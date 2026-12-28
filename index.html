@@ -2,20 +2,41 @@
 <html lang="id">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>AR Interaktif</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>Wayang Beber — AR Interaktif</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Londrina+Solid:wght@400;900&display=swap" rel="stylesheet">
   <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
   <style>
-    html, body { margin: 0; height: 100%; overflow: hidden; }
-    #loader { --p: 0; position: fixed; inset: 0; z-index: 100000; background: #fdd345; color: #c3380f;
+    html, body {
+      margin: 0; height: 100%; overflow: hidden;
+      user-select: none; -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
+
+    /* ===== LOADER ===== */
+    #loader {
+      --p: 0; position: fixed; inset: 0; z-index: 100000;
+      background: radial-gradient(circle at 50% 42%, #ffe98a 0%, #fdd345 55%, #f2b418 100%);
+      color: #b8320a;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
-      font-family: "Londrina Solid", sans-serif; text-align: center; transition: opacity .6s; }
-    #loader.out { opacity: 0; pointer-events: none; }
-    #loader h1 { margin: 0 0 24px; font-size: clamp(48px, 14vw, 88px); font-weight: 900; }
+      font-family: "Londrina Solid", sans-serif; text-align: center;
+      transition: opacity .55s ease, transform .55s ease;
+      padding: 24px; box-sizing: border-box;
+    }
+    #loader.out { opacity: 0; transform: scale(1.03); pointer-events: none; }
+    #loader-sub {
+      margin: 0 0 8px; padding: 4px 16px; border-radius: 999px;
+      background: rgba(184, 50, 10, 0.12); color: #8c2205;
+      font-size: clamp(14px, 3.6vw, 18px); letter-spacing: 0.08em; text-transform: uppercase;
+    }
+    #loader h1 {
+      margin: 0 0 26px; font-size: clamp(50px, 14vw, 90px); font-weight: 900;
+      text-shadow: 0 5px 0 rgba(90, 26, 6, 0.16);
+    }
     #loader h1 span { display: inline-block; animation: hop 1.2s ease-in-out infinite; }
     #loader h1 span:nth-child(2) { animation-delay: .08s; }
     #loader h1 span:nth-child(3) { animation-delay: .16s; }
@@ -24,32 +45,104 @@
     #loader h1 span:nth-child(6) { animation-delay: .40s; }
     #loader h1 span:nth-child(7) { animation-delay: .48s; }
     @keyframes hop { 0%, 60%, 100% { transform: none; } 30% { transform: translateY(-14px) rotate(-5deg); } }
-    #scroll { position: relative; width: min(78vw, 420px); height: 76px; }
+    #scroll { position: relative; width: min(78vw, 420px); height: 76px; filter: drop-shadow(0 8px 14px rgba(90, 26, 6, 0.22)); }
     #paper { position: absolute; top: 8px; bottom: 8px; left: 0; width: calc(var(--p) * 100%);
       border-block: 5px solid #c3380f; box-sizing: border-box;
       background: radial-gradient(circle, #fdd345 0 5px, #c3380f 6px 8px, transparent 9px) 0 50% / 36px 36px repeat-x #fff3cf;
       animation: roll 1s linear infinite; }
     @keyframes roll { to { background-position: 36px 50%; } }
-    .rod { position: absolute; top: 0; width: 16px; height: 100%; margin-left: -8px; border-radius: 8px;
-      background: linear-gradient(90deg, #5a1a06, #c3380f 45%, #5a1a06); }
+    .rod {
+      position: absolute; top: 0; width: 16px; height: 100%; margin-left: -8px; border-radius: 8px;
+      background: linear-gradient(90deg, #5a1a06, #c3380f 45%, #e2642a 60%, #5a1a06);
+      box-shadow: inset 0 6px 0 rgba(255, 211, 77, 0.35), inset 0 -6px 0 rgba(40, 10, 2, 0.45);
+    }
     #rod-l { left: 0; }
     #rod-r { left: calc(var(--p) * 100%); }
-    #pct { margin: 18px 0 0; font-size: 40px; }
-    #note { margin: 4px 24px 0; font-size: 22px; }
-    @media (prefers-reduced-motion: reduce) { #loader h1 span, #paper { animation: none; } }
+    #pct { margin: 18px 0 0; font-size: 42px; text-shadow: 0 3px 0 rgba(90, 26, 6, 0.14); }
+    #note { margin: 4px 24px 0; font-size: 21px; color: #8c2205; }
+
+    /* ===== SCAN GUIDE HUD (muncul hanya saat poster belum terdeteksi) ===== */
+    #scan-hud {
+      position: fixed; inset: 0; z-index: 9000; pointer-events: none;
+      display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+      padding: 24px 20px calc(28px + env(safe-area-inset-bottom, 0px));
+      box-sizing: border-box;
+      opacity: 0; transition: opacity .35s ease;
+      font-family: "Londrina Solid", sans-serif;
+    }
+    #scan-hud.show { opacity: 1; }
+    #scan-frame {
+      position: fixed; left: 50%; top: 47%;
+      width: min(86vw, 560px); max-height: 52vh;
+      aspect-ratio: 1280 / 400;
+      transform: translate(-50%, -50%);
+      animation: reticlePulse 2.4s ease-in-out infinite;
+    }
+    #scan-frame span {
+      position: absolute; width: 30px; height: 30px;
+      border: 4px solid #ffd04d;
+      filter: drop-shadow(0 2px 6px rgba(48, 16, 4, 0.65));
+    }
+    #scan-frame .tl { top: 0; left: 0; border-right: 0; border-bottom: 0; border-top-left-radius: 14px; }
+    #scan-frame .tr { top: 0; right: 0; border-left: 0; border-bottom: 0; border-top-right-radius: 14px; }
+    #scan-frame .bl { bottom: 0; left: 0; border-right: 0; border-top: 0; border-bottom-left-radius: 14px; }
+    #scan-frame .br { bottom: 0; right: 0; border-left: 0; border-top: 0; border-bottom-right-radius: 14px; }
+    @keyframes reticlePulse {
+      0%, 100% { transform: translate(-50%, -50%) scale(1); opacity: 0.92; }
+      50% { transform: translate(-50%, -50%) scale(1.03); opacity: 0.65; }
+    }
+    #scan-pill {
+      display: inline-flex; align-items: center; gap: 10px;
+      max-width: min(92vw, 440px);
+      padding: 11px 20px; border-radius: 999px;
+      background: rgba(48, 16, 4, 0.78);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      border: 2px solid rgba(255, 208, 77, 0.75);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32);
+      color: #fff6dc; font-size: clamp(16px, 4.1vw, 20px); letter-spacing: 0.02em;
+      text-align: center;
+    }
+    #scan-dot {
+      width: 10px; height: 10px; flex: 0 0 10px; border-radius: 50%;
+      background: #ffd04d;
+      box-shadow: 0 0 0 0 rgba(255, 208, 77, 0.7);
+      animation: dotPing 1.6s ease-out infinite;
+    }
+    @keyframes dotPing {
+      0% { box-shadow: 0 0 0 0 rgba(255, 208, 77, 0.75); }
+      70% { box-shadow: 0 0 0 9px rgba(255, 208, 77, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(255, 208, 77, 0); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      #loader h1 span, #paper, #scan-frame, #scan-dot { animation: none; }
+    }
   </style>
 </head>
 <body>
   <div id="loader" role="status">
+    <p id="loader-sub">AR Wayang Beber · Mpu Tantular</p>
     <h1 aria-label="Loading"><span>L</span><span>o</span><span>a</span><span>d</span><span>i</span><span>n</span><span>g</span></h1>
     <div id="scroll"><div id="paper"></div><i class="rod" id="rod-l"></i><i class="rod" id="rod-r"></i></div>
     <p id="pct">0%</p>
     <p id="note">Membuka gulungan cerita…</p>
   </div>
 
+  <!-- Panduan scan non-intrusif di luar bidang AR -->
+  <div id="scan-hud" aria-live="polite">
+    <div id="scan-frame" aria-hidden="true">
+      <span class="tl"></span><span class="tr"></span>
+      <span class="bl"></span><span class="br"></span>
+    </div>
+    <div id="scan-pill">
+      <i id="scan-dot" aria-hidden="true"></i>
+      <span id="scan-text">Arahkan kamera ke poster Wayang Beber</span>
+    </div>
+  </div>
+
   <template id="app">
   <a-scene
-    mindar-image="imageTargetSrc: ./targets.mind; uiLoading: no;"
+    mindar-image="imageTargetSrc: ./targets.mind; uiLoading: no; uiScanning: no;"
     color-space="sRGB"
     renderer="colorManagement: true"
     vr-mode-ui="enabled: false"
@@ -98,20 +191,24 @@
   function startApp(blobs) {
     /* ================= KONFIGURASI ================= */
     const MARGIN = 0.03;          // jarak tombol dari tepi (satuan lebar target = 1)
-    const MENU_BTN_W = 0.20;      // lebar tombol di menu utama
-    const MENU_GAP = 0.02;        // jarak antar tombol bertumpuk
-    const HEAD_BTN_W = 0.14;      // lebar tombol di header
-    const HEAD_GAP = 0.03;        // jarak antar tombol header
-    const HOME_W = 0.05;          // lebar tombol home
+    const MENU_BTN_W = 0.175;     // lebar tombol di menu utama
+    const MENU_GAP = 0.018;       // jarak antar tombol bertumpuk
+    const HEAD_BTN_W = 0.10;      // lebar tombol header (tidak aktif)
+    const HEAD_BTN_ACTIVE_W = 0.135; // lebar tombol header (halaman aktif)
+    const HEAD_GAP = 0.025;       // jarak antar tombol header
+    const HOME_W = 0.062;         // lebar tombol home / back (target sentuh lega)
+    const MORE_W = 0.16;          // lebar tombol Perkembangan di halaman Sejarah
+    const KISAH_BAR_W = 0.86;     // lebar progress bar video kisah
+    const KISAH_BAR_OFFSET_Y = 0.012; // jarak progress bar dari tepi bawah video
     const Z_VIDEO = 0, Z_BTN = 0.02;
 
     // Pengaturan tombol Beri Penilaian
     const RATING_TEXT  = "Beri Penilaian";
     const RATING_URL   = "https://forms.gle/m6Z8Lv9cCFBNicZm7";
     const RATING_DELAY = 7000;   // (7 detik)
-    const RATING_W     = 0.24;   // Lebar tombol
+    const RATING_W     = 0.25;   // Lebar tombol
     const RATING_X     = 0;      // Posisi horizontal (0 = tepat di tengah)
-    const RATING_OFFSET_Y = -0.07; // Jarak dari tepi bawah bidang AR (makin besar = makin naik)
+    const RATING_OFFSET_Y = -0.075; // Jarak dari tepi bawah bidang AR (makin besar = makin naik)
 
     // Tombol navigasi (urutan = urutan tampil)
     const NAV = [
@@ -147,7 +244,9 @@
     const vidEls = {};           // page -> <video>
     const vidPlanes = {};        // page -> <a-plane>
     const navBtns = {};          // page -> <a-plane>
+    let navIndicator = null;     // garis penanda aktif yang meluncur di bawah tab header
     let homeBtn = null;
+    let hasScannedOnce = false;  // membedakan pesan panduan scan awal vs target lepas
 
     let ratingBtn = null;
     let ratingTriggered = false; // Penanda supaya timer hanya jalan sekali
@@ -158,10 +257,20 @@
     const tl = {};               // elemen plane untuk halaman perkembangan
     const tlVidEls = {};         // cache <video> untuk timeline
     const tlTexCache = {};       // cache tekstur gambar agar tidak loading ulang
+    let dotsCanvas = null, dotsCtx = null, dotsTex = null;
     let moreBtn = null;          // tombol "Perkembangan" di halaman sejarah
     let backBtn = null;          // tombol kembali di halaman perkembangan
     let prevBtn = null;          // tombol panah kiri timeline
     let nextBtn = null;          // tombol panah kanan timeline
+
+    // State progress bar video Kisah
+    let kisahBar = null;
+    let kisahBarCanvas = null;
+    let kisahBarCtx = null;
+    let kisahBarTex = null;
+    let kisahBarRaf = null;
+    let kisahBarLastP = -1;
+    let kisahBarLastSec = -1;
 
     const $ = s => document.querySelector(s);
 
@@ -206,13 +315,32 @@
     }
 
     function pressFeedback(el) {
+      if (navigator.vibrate) { try { navigator.vibrate(10); } catch {} }
       el.object3D.scale.set(0.92, 0.92, 1);
       setTimeout(() => el.object3D.scale.set(1, 1, 1), 120);
+    }
+
+    function updateScanHud(visible) {
+      const hud = $("#scan-hud");
+      const txt = $("#scan-text");
+      if (!hud) return;
+      if (visible) {
+        hud.classList.remove("show");
+      } else {
+        if (txt) {
+          txt.textContent = hasScannedOnce
+            ? "Poster terlepas — arahkan kembali kamera"
+            : "Arahkan kamera ke poster Wayang Beber";
+        }
+        hud.classList.add("show");
+      }
     }
 
     const FADE_DUR = 350; // Durasi fade dalam milidetik (350ms = 0.35 detik)
 
     function fadeEl(el, toOpacity, duration = FADE_DUR, onDone) {
+      if (!el) return;
+      const myId = (el._fadeId = (el._fadeId || 0) + 1);
       const mat = el.getAttribute("material") || {};
       const fromOpacity = el.object3D.visible ? (mat.opacity ?? 1) : 0;
 
@@ -220,6 +348,7 @@
 
       const start = performance.now();
       function step(now) {
+        if (el._fadeId !== myId) return;
         const t = Math.min((now - start) / duration, 1);
         const ease = 1 - Math.pow(1 - t, 2);
         const current = fromOpacity + (toOpacity - fromOpacity) * ease;
@@ -236,31 +365,75 @@
       requestAnimationFrame(step);
     }
 
+    function roundRectPath(ctx, x, y, w, h, r) {
+      const rad = Math.min(r, w / 2, h / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + rad, y);
+      ctx.arcTo(x + w, y, x + w, y + h, rad);
+      ctx.arcTo(x + w, y + h, x, y + h, rad);
+      ctx.arcTo(x, y + h, x, y, rad);
+      ctx.arcTo(x, y, x + w, y, rad);
+      ctx.closePath();
+    }
+
     function makeRatingButton(text, url) {
       const canvas = document.createElement("canvas");
-      canvas.width = 512;
-      canvas.height = 140;
+      canvas.width = 560;
+      canvas.height = 152;
       const ctx = canvas.getContext("2d");
 
-      const pad = 10;
-      const w = canvas.width - pad * 2;
-      const h = canvas.height - pad * 2;
+      const padX = 14, padY = 10, lip = 12;
+      const w = canvas.width - padX * 2;
+      const h = canvas.height - padY * 2 - lip;
       const r = h / 2;
 
-      ctx.beginPath();
-      ctx.roundRect ? ctx.roundRect(pad, pad, w, h, r) : ctx.rect(pad, pad, w, h);
-      ctx.fillStyle = "#FFFFFF";
+      // Bibir bawah 3D warna terakota (selaras dengan tombol Sejarah / Jenis / Kisah)
+      roundRectPath(ctx, padX, padY + lip, w, h, r);
+      ctx.fillStyle = "#B8320A";
       ctx.fill();
 
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = "#1A73E8";
+      // Permukaan gradien kuning keemasan
+      roundRectPath(ctx, padX, padY, w, h, r);
+      const grad = ctx.createLinearGradient(padX, padY, padX + w, padY + h);
+      grad.addColorStop(0, "#FFF0A8");
+      grad.addColorStop(0.55, "#FFD04D");
+      grad.addColorStop(1, "#FFA818");
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Garis kilap halus di bagian atas tombol
+      roundRectPath(ctx, padX + 4, padY + 3, w - 8, h - 6, r - 3);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "rgba(255, 250, 224, 0.72)";
       ctx.stroke();
 
-      ctx.fillStyle = "#1A73E8";
-      ctx.font = "bold 46px sans-serif";
+      // Ikon bintang + teks Londrina Solid
+      ctx.fillStyle = "#B8320A";
+      ctx.font = '900 50px "Londrina Solid", sans-serif';
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 2);
+      const cy = padY + h / 2 + 2;
+
+      // Gambar ikon bintang 5 sudut di kiri teks
+      const labelW = ctx.measureText(text).width;
+      const starR = 22, gap = 14;
+      const groupW = starR * 2 + gap + labelW;
+      const starCx = canvas.width / 2 - groupW / 2 + starR;
+      const starCy = cy - 2;
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const ang = -Math.PI / 2 + (i * Math.PI) / 5;
+        const rad = i % 2 === 0 ? starR : starR * 0.45;
+        const px = starCx + Math.cos(ang) * rad;
+        const py = starCy + Math.sin(ang) * rad;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.textAlign = "left";
+      ctx.fillText(text, starCx + starR + gap, cy);
 
       const el = document.createElement("a-plane");
       el.classList.add("clickable");
@@ -286,6 +459,40 @@
       return el;
     }
 
+    function makeCardBackingDataUrl(w, h, radius = 34, lip = 14) {
+      const c = document.createElement("canvas");
+      c.width = w; c.height = h;
+      const ctx = c.getContext("2d");
+
+      // Bayangan 3D terakota di bawah agar serasi dengan kartu tlX-teks.webp
+      roundRectPath(ctx, 2, lip, w - 4, h - lip - 2, radius);
+      ctx.fillStyle = "#B8320A";
+      ctx.fill();
+
+      // Bingkai krem hangat di sekeliling video
+      roundRectPath(ctx, 2, 2, w - 4, h - lip - 4, radius);
+      const grad = ctx.createLinearGradient(0, 0, w, h);
+      grad.addColorStop(0, "#FFF6DC");
+      grad.addColorStop(1, "#FFD04D");
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      return c.toDataURL("image/png");
+    }
+
+    function makeNavIndicatorDataUrl() {
+      const c = document.createElement("canvas");
+      c.width = 256; c.height = 12;
+      const ctx = c.getContext("2d");
+      roundRectPath(ctx, 2, 3, 252, 8, 4);
+      ctx.fillStyle = "#B8320A";
+      ctx.fill();
+      roundRectPath(ctx, 2, 1, 252, 8, 4);
+      ctx.fillStyle = "#FFF6DC";
+      ctx.fill();
+      return c.toDataURL("image/png");
+    }
+
     /* ================= ALAT BANTU KHUSUS PLACEHOLDER PERKEMBANGAN ================= */
     function makeBoxDataUrl(text, w, h, { bg = "#FFF6DC", color = "#B8320A", radius = 24, size = 40 } = {}) {
       const c = document.createElement("canvas");
@@ -308,41 +515,220 @@
       return c.toDataURL("image/png");
     }
 
-    function makeArrowBtnDataUrl(dir = "next", { bg = "#FFC627", color = "#B8320A", lineWidth = 18 } = {}) {
-      const s = 140;
+    function makeArrowBtnDataUrl(dir = "next", { color = "#B8320A", outline = "#FFD04D", lineWidth = 24, outlineWidth = 10 } = {}) {
+      const s = 200;
       const c = document.createElement("canvas");
       c.width = s; c.height = s;
       const ctx = c.getContext("2d");
 
-      // Lingkaran background
-      ctx.beginPath();
-      ctx.arc(s / 2, s / 2, s / 2, 0, Math.PI * 2);
-      ctx.fillStyle = bg;
-      ctx.fill();
-
-      // Garis panah tebal (chevron)
-      ctx.beginPath();
-      ctx.strokeStyle = color;
-      ctx.lineWidth = lineWidth;      // <-- atur ketebalan di sini
-      ctx.lineCap = "round";          // ujung garis membulat
-      ctx.lineJoin = "round";         // sudut panah membulat
-
-      const cx = s / 2;
-      const cy = s / 2;
-      const arm = 26;                 // panjang sayap panah
-
+      ctx.save();
       if (dir === "prev") {
-        ctx.moveTo(cx + 10, cy - arm);
-        ctx.lineTo(cx - 16, cy);
-        ctx.lineTo(cx + 10, cy + arm);
-      } else {
-        ctx.moveTo(cx - 10, cy - arm);
-        ctx.lineTo(cx + 16, cy);
-        ctx.lineTo(cx - 10, cy + arm);
+        ctx.translate(s, 0);
+        ctx.scale(-1, 1);
       }
+
+      // Path anak panah dengan ekor (menghadap kanan)
+      const cy = s / 2;
+      const tailX = 36;
+      const tipX = 162;
+      const wingX = 112;
+      const wingY = 48;
+
+      function traceArrow() {
+        ctx.beginPath();
+        ctx.moveTo(tailX, cy);
+        ctx.lineTo(tipX, cy);
+        ctx.moveTo(wingX, cy - wingY);
+        ctx.lineTo(tipX, cy);
+        ctx.lineTo(wingX, cy + wingY);
+      }
+
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+
+      // Pass 1: Outline kuning + sedikit bayangan agar menonjol di atas background
+      ctx.save();
+      ctx.shadowColor = "rgba(90, 26, 6, 0.55)";
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetY = 5;
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = lineWidth + outlineWidth * 2;
+      traceArrow();
+      ctx.stroke();
+      ctx.restore();
+
+      // Pass 2: Isi anak panah merah-terakota (tanpa garis sambungan kuning)
+      ctx.strokeStyle = color;
+      ctx.lineWidth = lineWidth;
+      traceArrow();
       ctx.stroke();
 
+      ctx.restore();
       return c.toDataURL("image/png");
+    }
+
+    /* ================= PROGRESS BAR VIDEO KISAH ================= */
+    function formatTime(sec) {
+      if (!Number.isFinite(sec) || sec < 0) return "0:00";
+      const total = Math.floor(sec);
+      const m = Math.floor(total / 60);
+      const s = total % 60;
+      return `${m}:${String(s).padStart(2, "0")}`;
+    }
+
+    function drawKisahBar(current = 0, duration = 0, force = false) {
+      if (!kisahBar) return;
+      const validDur = Number.isFinite(duration) && duration > 0 ? duration : 0;
+      const clampedCur = validDur ? Math.min(Math.max(current, 0), validDur) : 0;
+      const p = validDur ? clampedCur / validDur : 0;
+      const curSec = Math.floor(clampedCur);
+
+      if (!force && Math.abs(p - kisahBarLastP) < 0.0005 && curSec === kisahBarLastSec) return;
+      kisahBarLastP = p;
+      kisahBarLastSec = curSec;
+
+      if (!kisahBarCanvas) {
+        kisahBarCanvas = document.createElement("canvas");
+        kisahBarCanvas.width = 1024;
+        kisahBarCanvas.height = 36;
+        kisahBarCtx = kisahBarCanvas.getContext("2d");
+      }
+
+      const ctx = kisahBarCtx;
+      const w = kisahBarCanvas.width;
+      const h = kisahBarCanvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      // Helper rounded rect kompatibel semua browser
+      function rrect(x, y, rw, rh, r) {
+        const rad = Math.min(r, rw / 2, rh / 2);
+        ctx.beginPath();
+        ctx.moveTo(x + rad, y);
+        ctx.arcTo(x + rw, y, x + rw, y + rh, rad);
+        ctx.arcTo(x + rw, y + rh, x, y + rh, rad);
+        ctx.arcTo(x, y + rh, x, y, rad);
+        ctx.arcTo(x, y, x + rw, y, rad);
+        ctx.closePath();
+      }
+
+      // Latar kapsul semi-transparan agar mudah dibaca di atas warna video
+      const nearEnd = validDur > 0 && p >= 0.90;
+      rrect(2, 2, w - 4, h - 4, (h - 4) / 2);
+      ctx.fillStyle = "rgba(48, 16, 4, 0.76)";
+      ctx.fill();
+      ctx.lineWidth = nearEnd ? 3 : 2;
+      ctx.strokeStyle = nearEnd ? "rgba(255, 224, 102, 0.95)" : "rgba(255, 211, 77, 0.55)";
+      ctx.stroke();
+
+      // Track progress bar
+      const trackX = 22;
+      const trackW = 804;
+      const trackH = 12;
+      const trackY = (h - trackH) / 2;
+      rrect(trackX, trackY, trackW, trackH, trackH / 2);
+      ctx.fillStyle = "rgba(255, 246, 220, 0.30)";
+      ctx.fill();
+
+      // Fill kuning keemasan sesuai durasi video
+      const fillW = Math.max(0, trackW * p);
+      if (fillW > 1) {
+        ctx.save();
+        rrect(trackX, trackY, trackW, trackH, trackH / 2);
+        ctx.clip();
+        const grad = ctx.createLinearGradient(trackX, 0, trackX + trackW, 0);
+        grad.addColorStop(0, "#FFC627");
+        grad.addColorStop(1, nearEnd ? "#FFF3B0" : "#FFE47A");
+        rrect(trackX, trackY, Math.max(fillW, trackH), trackH, trackH / 2);
+        ctx.fillStyle = grad;
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Titik penanda posisi (thumb) dengan sedikit halo saat mendekati loop
+      const knobX = trackX + fillW;
+      const knobY = h / 2;
+      if (nearEnd) {
+        ctx.beginPath();
+        ctx.arc(knobX, knobY, 13, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(255, 224, 102, 0.40)";
+        ctx.fill();
+      }
+      ctx.beginPath();
+      ctx.arc(knobX, knobY, 9, 0, Math.PI * 2);
+      ctx.fillStyle = "#FFF6DC";
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#B8320A";
+      ctx.stroke();
+
+      // Teks durasi (berjalan / total) + tanda loop ↻ menjelang akhir
+      ctx.fillStyle = nearEnd ? "#FFE47A" : "#FFF6DC";
+      ctx.font = '400 20px "Londrina Solid", sans-serif';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const label = `${nearEnd ? "↻ " : ""}${formatTime(clampedCur)} / ${formatTime(validDur)}`;
+      ctx.fillText(label, 924, h / 2 + 1, 152);
+
+      if (!kisahBarTex) {
+        kisahBarTex = new AFRAME.THREE.CanvasTexture(kisahBarCanvas);
+        kisahBarTex.colorSpace = AFRAME.THREE.SRGBColorSpace;
+      } else {
+        kisahBarTex.needsUpdate = true;
+      }
+      const mesh = kisahBar.getObject3D("mesh");
+      if (mesh && mesh.material && mesh.material.map !== kisahBarTex) {
+        mesh.material.map = kisahBarTex;
+        mesh.material.needsUpdate = true;
+      }
+    }
+
+    function stopKisahProgress() {
+      if (kisahBarRaf) {
+        cancelAnimationFrame(kisahBarRaf);
+        kisahBarRaf = null;
+      }
+    }
+
+    function startKisahProgress() {
+      if (kisahBarRaf) return;
+      function tick() {
+        if (page !== "kisah") {
+          kisahBarRaf = null;
+          return;
+        }
+        const v = vidEls.kisah;
+        if (v) drawKisahBar(v.currentTime, v.duration);
+        kisahBarRaf = requestAnimationFrame(tick);
+      }
+      kisahBarRaf = requestAnimationFrame(tick);
+    }
+
+    // Animasi halus ukuran & posisi tombol header ketika berpindah halaman
+    function animateNavLayout(el, toW, toX, toY, duration = 220) {
+      const myId = (el._navAnimId = (el._navAnimId || 0) + 1);
+      const ratio = parseFloat(el.dataset.ratio);
+      const fromW = parseFloat(el.getAttribute("width")) || toW;
+      const curPos = el.getAttribute("position") || { x: toX, y: toY, z: Z_BTN };
+      const fromX = curPos.x;
+      const fromY = curPos.y;
+      const start = performance.now();
+
+      el.setAttribute("visible", true);
+
+      function step(now) {
+        if (el._navAnimId !== myId) return;
+        const t = Math.min((now - start) / duration, 1);
+        const ease = 1 - Math.pow(1 - t, 3);
+        const w = fromW + (toW - fromW) * ease;
+        const h = w * ratio;
+        const x = fromX + (toX - fromX) * ease;
+        const y = fromY + (toY - fromY) * ease;
+        el.setAttribute("width", w);
+        el.setAttribute("height", h);
+        el.setAttribute("position", `${x} ${y} ${Z_BTN}`);
+        if (t < 1) requestAnimationFrame(step);
+      }
+      requestAnimationFrame(step);
     }
 
     // Gambar semua kotak label timeline berjejer horizontal pada 1 canvas lebar
@@ -365,53 +751,171 @@
       const ch = railCanvas.height;
       ctx.clearRect(0, 0, cw, ch);
 
-      const boxW = 200;   // lebar tiap kotak label
-      const boxH = 73;   // tinggi tiap kotak label
-      const gap = 180;    // jarak antar kotak label di rel
+      const boxW = 196;   // lebar dasar tiap kotak label
+      const boxH = 68;    // tinggi dasar tiap kotak label
+      const gap = 184;    // jarak antar kotak label di rel
       const stepPx = boxW + gap;
       const centerX = cw / 2;
-      const cy = (ch - boxH) / 2;
+      const baseCy = ch / 2 - 2;
+
+      // Rel horizontal hangat dengan progres emas sampai posisi aktif
+      const trackY = baseCy;
+      const startX = Math.max(0, centerX - currentPos * stepPx);
+      const endX = Math.min(cw, centerX + (TIMELINE.length - 1 - currentPos) * stepPx);
+      ctx.save();
+      roundRectPath(ctx, 0, trackY - 7, cw, 14, 7);
+      ctx.fillStyle = "rgba(48, 16, 4, 0.35)";
+      ctx.fill();
+      roundRectPath(ctx, startX, trackY - 5, Math.max(0, endX - startX), 10, 5);
+      ctx.fillStyle = "rgba(255, 246, 220, 0.85)";
+      ctx.fill();
+      if (centerX > startX) {
+        roundRectPath(ctx, startX, trackY - 5, centerX - startX, 10, 5);
+        ctx.fillStyle = "#FFD04D";
+        ctx.fill();
+      }
+      ctx.restore();
 
       TIMELINE.forEach((item, i) => {
         const dist = i - currentPos;
-        const x = centerX + dist * stepPx - boxW / 2;
+        const absDist = Math.abs(dist);
+        const xCenter = centerX + dist * stepPx;
 
         // Lewati jika sudah jauh di luar layar
-        if (x + boxW < -40 || x > cw + 40) return;
+        if (xCenter + boxW < -60 || xCenter - boxW > cw + 60) return;
 
-        // Kotak aktif di tengah tetap tajam & solid (tidak pakai fade)
-        const isCenter = Math.abs(dist) < 0.05;
-        const r = 24;
+        // Skala & transparansi halus: pill tengah lebih besar & tegas
+        const focus = Math.max(0, 1 - absDist);
+        const scale = 0.88 + focus * 0.22; // 0.88 -> 1.10 di tengah
+        const w = boxW * scale;
+        const h = boxH * scale;
+        const x = xCenter - w / 2;
+        const cy = baseCy - h / 2;
+        const r = h * 0.36;
+        const alpha = Math.max(0.38, 1 - absDist * 0.24);
+        const isCenter = absDist < 0.35;
 
         ctx.save();
-        ctx.beginPath();
-        ctx.moveTo(x + r, cy);
-        ctx.arcTo(x + boxW, cy, x + boxW, cy + boxH, r);
-        ctx.arcTo(x + boxW, cy + boxH, x, cy + boxH, r);
-        ctx.arcTo(x, cy + boxH, x, cy, r);
-        ctx.arcTo(x, cy, x + boxW, cy, r);
-        ctx.fillStyle = isCenter ? "#FFD04D" : "#FFF6DC";
+        ctx.globalAlpha = alpha;
+
+        // Bibir 3D terakota di bawah pill aktif (serasi dengan tombol & kartu teks)
+        if (focus > 0.1) {
+          roundRectPath(ctx, x, cy + 7 * focus, w, h, r);
+          ctx.fillStyle = "#B8320A";
+          ctx.fill();
+        }
+
+        // Badan pill era
+        roundRectPath(ctx, x, cy, w, h, r);
+        if (isCenter) {
+          const grad = ctx.createLinearGradient(x, cy, x, cy + h);
+          grad.addColorStop(0, "#FFF0A8");
+          grad.addColorStop(1, "#FFC627");
+          ctx.fillStyle = grad;
+        } else {
+          ctx.fillStyle = "#FFF6DC";
+        }
         ctx.fill();
 
-        // Teks label
+        ctx.lineWidth = isCenter ? 3 : 2;
+        ctx.strokeStyle = isCenter ? "#B8320A" : "rgba(184, 50, 10, 0.35)";
+        ctx.stroke();
+
+        // Teks label era
         ctx.fillStyle = "#B8320A";
-        ctx.font = `40px "Londrina Solid", sans-serif`;
+        ctx.font = `${Math.round(36 + focus * 6)}px "Londrina Solid", sans-serif`;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(item.label, x + boxW / 2, cy + boxH / 2 + 2, boxW - 28);
+        ctx.fillText(item.label, xCenter, cy + h / 2 + 2, w - 26);
         ctx.restore();
       });
 
       if (!railTex) {
         railTex = new AFRAME.THREE.CanvasTexture(railCanvas);
         railTex.colorSpace = AFRAME.THREE.SRGBColorSpace;
-        const mesh = tl.label.getObject3D("mesh");
-        if (mesh && mesh.material) {
-          mesh.material.map = railTex;
-          mesh.material.needsUpdate = true;
-        }
       } else {
         railTex.needsUpdate = true;
+      }
+      const mesh = tl.label.getObject3D("mesh");
+      if (mesh && mesh.material && mesh.material.map !== railTex) {
+        mesh.material.map = railTex;
+        mesh.material.needsUpdate = true;
+      }
+    }
+
+    function drawTimelineDots(activeIdx) {
+      if (!tl.dots) return;
+      if (!dotsCanvas) {
+        dotsCanvas = document.createElement("canvas");
+        dotsCanvas.width = 480;
+        dotsCanvas.height = 44;
+        dotsCtx = dotsCanvas.getContext("2d");
+      }
+      const ctx = dotsCtx;
+      const cw = dotsCanvas.width, ch = dotsCanvas.height;
+      ctx.clearRect(0, 0, cw, ch);
+
+      // Kapsul latar gelap semi-transparan
+      roundRectPath(ctx, 2, 2, cw - 4, ch - 4, (ch - 4) / 2);
+      ctx.fillStyle = "rgba(48, 16, 4, 0.72)";
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "rgba(255, 208, 77, 0.55)";
+      ctx.stroke();
+
+      // 8 titik indikator + pil aktif memanjang
+      const count = TIMELINE.length;
+      const activeW = 34, dotW = 12, gap = 14, h = 12;
+      const totalDotsW = (count - 1) * dotW + activeW + (count - 1) * gap;
+      let x = 34;
+      const y = (ch - h) / 2;
+      const startDotsX = x + Math.max(0, (318 - totalDotsW) / 2);
+      x = startDotsX;
+
+      for (let i = 0; i < count; i++) {
+        const isActive = i === activeIdx;
+        const w = isActive ? activeW : dotW;
+        roundRectPath(ctx, x, y, w, h, h / 2);
+        ctx.fillStyle = isActive ? "#FFD04D" : "rgba(255, 246, 220, 0.42)";
+        ctx.fill();
+        x += w + gap;
+      }
+
+      // Badge angka "1 / 8"
+      ctx.fillStyle = "#FFF6DC";
+      ctx.font = '400 22px "Londrina Solid", sans-serif';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`${activeIdx + 1} / ${count}`, 412, ch / 2 + 1);
+
+      if (!dotsTex) {
+        dotsTex = new AFRAME.THREE.CanvasTexture(dotsCanvas);
+        dotsTex.colorSpace = AFRAME.THREE.SRGBColorSpace;
+      } else {
+        dotsTex.needsUpdate = true;
+      }
+      const mesh = tl.dots.getObject3D("mesh");
+      if (mesh && mesh.material && mesh.material.map !== dotsTex) {
+        mesh.material.map = dotsTex;
+        mesh.material.needsUpdate = true;
+      }
+    }
+
+    function updateNextNudge() {
+      if (!nextBtn) return;
+      if (page === "perkembangan" && tlIndex === 0 && targetVisible) {
+        nextBtn.setAttribute("animation__nudge", {
+          property: "scale",
+          from: "1 1 1",
+          to: "1.10 1.10 1",
+          dur: 850,
+          dir: "alternate",
+          loop: true,
+          easing: "easeInOutSine"
+        });
+      } else {
+        nextBtn.removeAttribute("animation__nudge");
+        nextBtn.object3D.scale.set(1, 1, 1);
       }
     }
 
@@ -510,6 +1014,7 @@
     function renderTimeline() {
       const item = TIMELINE[tlIndex];
       drawTimelineRail(railPos);
+      drawTimelineDots(tlIndex);
       loadImageOrFallback(tl.text, item.teks, makeBoxDataUrl(`Teks ${tlIndex + 1}`, 1200, 750, { size: 64 }));
 
       // Pause semua video timeline lain dulu
@@ -526,12 +1031,14 @@
           v.play().catch(() => {});
         }
       }
+      updateNextNudge();
     }
 
     function showTimelineElements(visible) {
       if (!visible) {
         prevBtn.classList.remove("clickable");
         nextBtn.classList.remove("clickable");
+        updateNextNudge();
         Object.values(tl).forEach(el => fadeEl(el, 0, 200));
         fadeEl(prevBtn, 0, 200);
         fadeEl(nextBtn, 0, 200);
@@ -545,12 +1052,14 @@
       else nextBtn.classList.remove("clickable");
 
       fadeEl(tl.bg, 1);
-      fadeEl(tl.line, 1);
       fadeEl(tl.label, 1);
+      fadeEl(tl.videoFrame, 1);
       fadeEl(tl.video, 1);
       fadeEl(tl.text, 1);
+      fadeEl(tl.dots, 1);
       fadeEl(prevBtn, tlIndex > 0 ? 1 : 0);
       fadeEl(nextBtn, tlIndex < TIMELINE.length - 1 ? 1 : 0);
+      updateNextNudge();
     }
 
     // Helper untuk animasi fade + geser sumbu X secara bersamaan
@@ -590,6 +1099,7 @@
     function slideTimeline(step) {
       if (tlBusy || !TIMELINE[tlIndex + step]) return;
       tlBusy = true;
+      if (nextBtn) nextBtn.removeAttribute("animation__nudge");
       TIMELINE.forEach((_, i) => getTlVideo(i)?.pause());
 
       // 1. Geser rel nama timeline secara langsung (tanpa fade in/out!)
@@ -599,9 +1109,10 @@
       const exitOffset = step > 0 ? -SLIDE_DIST : SLIDE_DIST;
       const enterOffset = -exitOffset;
 
-      // Video & teks tetap pakai animasi fade + geser
-      const content = [tl.video, tl.text];
+      // Video, bingkai bayangannya, & teks pakai animasi fade + geser bersamaan
+      const content = [tl.videoFrame, tl.video, tl.text];
       const baseX = [
+        629 / 1918 - 0.5,   // tl.videoFrame
         629 / 1918 - 0.5,   // tl.video
         1289 / 1918 - 0.5   // tl.text
       ];
@@ -655,27 +1166,45 @@
         ratingBtn.setAttribute("position", `${RATING_X} ${ry} ${Z_BTN}`);
       }
 
-      // Posisi elemen fitur Perkembangan (diperlebar tanpa thumbnail)
+      // Posisi elemen fitur Perkembangan (jarak lega dari indikator header & dot bawah)
       if (tl.bg) {
         placePx(tl.bg, 959, 302, 1918, 604, Z_VIDEO);
-        placePx(tl.line, 959, 145, 1918, 10, Z_VIDEO + 0.005);
-        placePx(tl.label, 959, 145, 1918, 148, Z_VIDEO + 0.01);
+        placePx(tl.label, 959, 148, 1918, 148, Z_VIDEO + 0.01);
 
-        // Video & Teks diperlebar dari 460x288 menjadi 600x375
-        placePx(tl.video, 629, 385, 600, 375, Z_VIDEO + 0.01);
-        placePx(tl.text, 1289, 385, 600, 375, Z_VIDEO + 0.01);
+        // Video & Teks serasi (rasio 460:288) dengan bingkai/bayangan 3D di bawah video
+        placePx(tl.videoFrame, 629, 374, 554, 352, Z_VIDEO + 0.008);
+        placePx(tl.video, 629, 369, 540, 338, Z_VIDEO + 0.012);
+        placePx(tl.text, 1289, 369, 540, 338, Z_VIDEO + 0.012);
 
-        // Tombol panah digeser ke tepi kiri & kanan
-        placePx(prevBtn, 160, 385, 90, 90, Z_BTN);
-        placePx(nextBtn, 1758, 385, 90, 90, Z_BTN);
+        // Indikator titik 1..8 tepat di bawah kartu
+        placePx(tl.dots, 959, 578, 480, 42, Z_BTN);
+
+        // Tombol panah di tepi kiri & kanan (tanpa lingkaran background)
+        placePx(prevBtn, 160, 369, 112, 112, Z_BTN);
+        placePx(nextBtn, 1758, 369, 112, 112, Z_BTN);
+      }
+
+      // Posisi progress bar video Kisah di bagian bawah bidang video
+      if (kisahBar) {
+        const bh = KISAH_BAR_W * parseFloat(kisahBar.dataset.ratio);
+        const by = -H / 2 + KISAH_BAR_OFFSET_Y + bh / 2;
+        kisahBar.setAttribute("width", KISAH_BAR_W);
+        kisahBar.setAttribute("height", bh);
+        kisahBar.setAttribute("position", `0 ${by} ${Z_BTN}`);
       }
 
       const showButtons = page !== "opening";
       if (!showButtons) {
-        NAV.forEach(n => fadeEl(navBtns[n.page], 0, 200));
+        NAV.forEach(n => {
+          navBtns[n.page].dataset.inHeader = "0";
+          navBtns[n.page].setAttribute("material", "color", "#FFFFFF");
+          fadeEl(navBtns[n.page], 0, 200);
+        });
+        if (navIndicator) fadeEl(navIndicator, 0, 200);
         fadeEl(homeBtn, 0, 200);
         if (moreBtn) fadeEl(moreBtn, 0, 200);
         if (backBtn) fadeEl(backBtn, 0, 200);
+        if (kisahBar) { stopKisahProgress(); fadeEl(kisahBar, 0, 200); }
         showTimelineElements(false);
         return;
       }
@@ -686,33 +1215,95 @@
         const x = 0.45 - MARGIN - MENU_BTN_W / 2;
         let top = total / 2;
         NAV.forEach((n, i) => {
-          place(navBtns[n.page], MENU_BTN_W, x, top - hs[i] / 2);
-          fadeEl(navBtns[n.page], 1);
+          const btn = navBtns[n.page];
+          const wasMenu = btn.dataset.inHeader === "0" && btn.object3D.visible;
+          btn._navAnimId = (btn._navAnimId || 0) + 1;
+          btn.dataset.inHeader = "0";
+          btn.setAttribute("material", "color", "#FFFFFF");
+          place(btn, MENU_BTN_W, x, top - hs[i] / 2);
+          if (!wasMenu) {
+            btn.setAttribute("material", "opacity", 0);
+            setTimeout(() => { if (page === "menu") fadeEl(btn, 1, 280); }, i * 65);
+          } else {
+            fadeEl(btn, 1);
+          }
           top -= hs[i] + MENU_GAP;
         });
+        if (navIndicator) {
+          navIndicator.dataset.inHeader = "0";
+          fadeEl(navIndicator, 0, 180);
+        }
         fadeEl(homeBtn, 0, 200);
         fadeEl(moreBtn, 0, 200);
         fadeEl(backBtn, 0, 200);
+        if (kisahBar) { stopKisahProgress(); fadeEl(kisahBar, 0, 200); }
         showTimelineElements(false);
       } else {
-        const total = HEAD_BTN_W * NAV.length + HEAD_GAP * (NAV.length - 1);
-        const topY = H / 2 - MARGIN + 0.03;
-        let x = -total / 2 + HEAD_BTN_W / 2;
-        NAV.forEach(n => {
-          const h = HEAD_BTN_W * parseFloat(navBtns[n.page].dataset.ratio);
-          place(navBtns[n.page], HEAD_BTN_W, x, topY - h / 2);
-          fadeEl(navBtns[n.page], 1);
-          x += HEAD_BTN_W + HEAD_GAP;
+        const activeNavPage = page === "perkembangan" ? "sejarah" : page;
+        const widths = NAV.map(n => n.page === activeNavPage ? HEAD_BTN_ACTIVE_W : HEAD_BTN_W);
+        const heights = NAV.map((n, i) => widths[i] * parseFloat(navBtns[n.page].dataset.ratio));
+        const maxH = Math.max(...heights);
+        const total = widths.reduce((a, b) => a + b, 0) + HEAD_GAP * (NAV.length - 1);
+        const topY = H / 2 + 0.014;
+        const centerY = topY - maxH / 2;
+
+        let leftX = -total / 2;
+        let activeCx = 0, activeW = HEAD_BTN_ACTIVE_W;
+        NAV.forEach((n, i) => {
+          const btn = navBtns[n.page];
+          const isActive = n.page === activeNavPage;
+          const w = widths[i];
+          const cx = leftX + w / 2;
+          const wasInHeader = btn.dataset.inHeader === "1";
+          btn.dataset.inHeader = "1";
+
+          // Hierarki visual: tombol aktif cerah penuh, tombol lain sedikit hangat/redup
+          btn.setAttribute("material", "color", isActive ? "#FFFFFF" : "#DFCAA2");
+
+          if (wasInHeader) {
+            animateNavLayout(btn, w, cx, centerY);
+          } else {
+            place(btn, w, cx, centerY);
+          }
+          fadeEl(btn, 1);
+
+          if (isActive) { activeCx = cx; activeW = w; }
+          leftX += w + HEAD_GAP;
         });
+
+        // Garis indikator aktif ramping & rapat tepat di bawah tombol header aktif
+        if (navIndicator) {
+          const indW = activeW * 0.42;
+          const indY = centerY - maxH / 2 - 0.004;
+          const wasIndHeader = navIndicator.dataset.inHeader === "1";
+          navIndicator.dataset.inHeader = "1";
+          if (wasIndHeader) {
+            animateNavLayout(navIndicator, indW, activeCx, indY);
+          } else {
+            place(navIndicator, indW, activeCx, indY);
+          }
+          fadeEl(navIndicator, 1, 220);
+        }
 
         const hh = HOME_W * parseFloat(homeBtn.dataset.ratio);
         place(homeBtn, HOME_W, -0.5 + MARGIN + HOME_W / 2, topY - hh / 2);
         place(backBtn, HOME_W, -0.5 + MARGIN + HOME_W / 2, topY - hh / 2);
 
-        const mh = 0.18 * parseFloat(moreBtn.dataset.ratio);
-        const mx = -0.5 + MARGIN + 0.07;          // menempel di tepi kiri
-        const my = -H / 2 + MARGIN + mh / 2;      // menempel di tepi bawah bidang AR
-        place(moreBtn, 0.14, mx, my);
+        const mh = MORE_W * parseFloat(moreBtn.dataset.ratio);
+        const mx = -0.5 + MARGIN + MORE_W / 2;    // sejajar rapi di tepi kiri
+        const my = -H / 2 + MARGIN + mh / 2;      // menempel rapi di tepi bawah bidang AR
+        place(moreBtn, MORE_W, mx, my);
+
+        if (kisahBar) {
+          if (page === "kisah") {
+            drawKisahBar(vidEls.kisah?.currentTime || 0, vidEls.kisah?.duration || 0, true);
+            fadeEl(kisahBar, 1);
+            if (targetVisible) startKisahProgress();
+          } else {
+            stopKisahProgress();
+            fadeEl(kisahBar, 0, 200);
+          }
+        }
 
         if (page === "perkembangan") {
           homeBtn.classList.remove("clickable");
@@ -803,18 +1394,27 @@
       // Bidang video utama (ASLI dari index ORIGINAL)
       Object.entries(VIDEOS).forEach(([k, sel]) => makeVideoPlane(k, sel));
 
-      // Tombol utama (ASLI dari index ORIGINAL)
+      // Tombol utama
       NAV.forEach(n => { navBtns[n.page] = makeButton(n.img, n.page, () => goTo(n.page)); });
+      navIndicator = makePlaceholderPlane(makeNavIndicatorDataUrl(), 12 / 256, 10);
       homeBtn = makeButton("#i-home", "home", () => goTo("menu"));
       ratingBtn = makeRatingButton(RATING_TEXT, RATING_URL);
+      ratingBtn.setAttribute("animation__pulse", {
+        property: "scale",
+        from: "1 1 1",
+        to: "1.08 1.08 1",
+        dur: 850,
+        dir: "alternate",
+        loop: true,
+        easing: "easeInOutSine"
+      });
 
-      moreBtn = makeButton("#i-perkembangan", "perkembangan", () => goTo("perkembangan"));
       moreBtn = makeButton("#i-perkembangan", "perkembangan", () => goTo("perkembangan"));
       moreBtn.setAttribute("animation__pulse", {
         property: "scale",
         from: "1 1 1",
         to: "1.08 1.08 1",
-        dur: 900,
+        dur: 850,
         dir: "alternate",
         loop: true,
         easing: "easeInOutSine"
@@ -822,13 +1422,25 @@
 
       backBtn = makeButton("#i-back", "back", () => goTo("sejarah"));
 
-      const prevFallback = makeArrowBtnDataUrl("prev", { bg: "#FFC627", color: "#B8320A", lineWidth: 18 });
+      const prevFallback = makeArrowBtnDataUrl("prev", { color: "#B8320A", outline: "#FFD04D", lineWidth: 24, outlineWidth: 10 });
       prevBtn = makePlaceholderPlane(prevFallback, 1, 10, () => slideTimeline(-1));
       loadImageOrFallback(prevBtn, "./btn-prev.png", prevFallback);
 
-      const nextFallback = makeArrowBtnDataUrl("next", { bg: "#FFC627", color: "#B8320A", lineWidth: 18 });
+      const nextFallback = makeArrowBtnDataUrl("next", { color: "#B8320A", outline: "#FFD04D", lineWidth: 24, outlineWidth: 10 });
       nextBtn = makePlaceholderPlane(nextFallback, 1, 10, () => slideTimeline(1));
       loadImageOrFallback(nextBtn, "./btn-next.png", nextFallback);
+
+      // Progress bar khusus halaman Kisah
+      kisahBar = makePlaceholderPlane(
+        makeBoxDataUrl("", 1024, 36, { bg: "rgba(48, 16, 4, 0.72)", radius: 18 }),
+        36 / 1024,
+        9
+      );
+      if (vidEls.kisah) {
+        vidEls.kisah.addEventListener("loadedmetadata", () => {
+          if (page === "kisah") drawKisahBar(vidEls.kisah.currentTime, vidEls.kisah.duration, true);
+        });
+      }
 
       tl.bg = document.createElement("a-plane");
       tl.bg.setAttribute("material", {
@@ -842,18 +1454,25 @@
       tl.bg.object3D.renderOrder = 0;
       $("#root").appendChild(tl.bg);
 
-      tl.line = makePlaceholderPlane(
-        makeBoxDataUrl("", 64, 8, { bg: "#FFFFFF", radius: 0 }), 8 / 64, 3
-      );
       tl.label = makePlaceholderPlane(
         makeBoxDataUrl("", 536, 148, { bg: "#FFFFFF", size: 52 }), 148 / 536, 4
       );
+      tl.dots = makePlaceholderPlane(
+        makeBoxDataUrl("", 480, 44, { bg: "rgba(48, 16, 4, 0.72)", radius: 22 }), 44 / 480, 10
+      );
       // Paksa browser memuat font Londrina Solid di awal agar canvas tidak telat render
       if (document.fonts) {
-        document.fonts.load('400 52px "Londrina Solid"').then(() => {
-          if (page === "perkembangan") renderTimeline();
+        Promise.all([
+          document.fonts.load('400 52px "Londrina Solid"'),
+          document.fonts.load('900 50px "Londrina Solid"')
+        ]).then(() => {
+          if (page === "perkembangan") { renderTimeline(); }
+          if (page === "kisah") drawKisahBar(vidEls.kisah?.currentTime || 0, vidEls.kisah?.duration || 0, true);
         });
       }
+      tl.videoFrame = makePlaceholderPlane(
+        makeCardBackingDataUrl(582, 370, 34, 14), 370 / 582, 3
+      );
       tl.video = document.createElement("a-plane");
       tl.video.setAttribute("material", {
         shader: "flat",
@@ -898,14 +1517,25 @@
       layout();
 
       const target = $("#root");
+      const sceneEl = document.querySelector("a-scene");
+
+      // Sinkronkan panduan scan saat AR siap (hindari muncul jika target sudah terdeteksi)
+      sceneEl.addEventListener("arReady", () => {
+        updateScanHud(targetVisible);
+      });
 
       target.addEventListener("targetFound", () => {
         targetVisible = true;
+        hasScannedOnce = true;
+        updateScanHud(true);
+
         if (page === "perkembangan") {
           const v = getTlVideo(tlIndex);
           if (v) v.play().catch(() => {});
+          updateNextNudge();
         } else {
           playVideo(page, page === "opening", false);
+          if (page === "kisah") startKisahProgress();
         }
 
         if (!ratingTriggered) {
@@ -918,12 +1548,53 @@
 
       target.addEventListener("targetLost", () => {
         targetVisible = false;
+        stopKisahProgress();
+        updateNextNudge();
+        updateScanHud(false);
         Object.values(vidEls).forEach(v => v.pause());
         TIMELINE.forEach((_, i) => {
           const v = getTlVideo(i);
           if (v) v.pause();
         });
       });
+
+      // Gestur geser (swipe kiri/kanan) agar nyaman bernavigasi di timeline dengan 1 jempol
+      let touchStartX = 0, touchStartY = 0, trackingSwipe = false;
+      window.addEventListener("touchstart", e => {
+        if (page !== "perkembangan" || !targetVisible || e.touches.length !== 1) return;
+        touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
+        trackingSwipe = true;
+      }, { passive: true });
+      window.addEventListener("touchend", e => {
+        if (!trackingSwipe) return;
+        trackingSwipe = false;
+        if (page !== "perkembangan" || !targetVisible || tlBusy) return;
+        const dx = e.changedTouches[0].clientX - touchStartX;
+        const dy = e.changedTouches[0].clientY - touchStartY;
+        if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+          slideTimeline(dx < 0 ? 1 : -1);
+        }
+      }, { passive: true });
+
+      // Pintasan keyboard untuk kenyamanan uji coba di laptop/desktop
+      window.addEventListener("keydown", e => {
+        if (!targetVisible) return;
+        if (page === "perkembangan") {
+          if (e.key === "ArrowRight") slideTimeline(1);
+          else if (e.key === "ArrowLeft") slideTimeline(-1);
+          else if (e.key === "Escape") goTo("sejarah");
+        } else if (e.key === "Escape" && page !== "menu" && page !== "opening") {
+          goTo("menu");
+        }
+      });
+
+      // Jika autoplay opening sempat tertahan browser mobile, sentuhan layar akan memutarnya
+      window.addEventListener("pointerdown", () => {
+        if (page === "opening" && targetVisible && vidEls.opening?.paused) {
+          vidEls.opening.play().catch(() => {});
+        }
+      }, { passive: true });
     });
   }
 
@@ -983,7 +1654,10 @@
       update();
     }));
 
-    await document.fonts?.load('400 52px "Londrina Solid"').catch(() => {});
+    await Promise.all([
+      document.fonts?.load('400 52px "Londrina Solid"'),
+      document.fonts?.load('900 50px "Londrina Solid"')
+    ]).catch(() => {});
 
     // 3. Jalankan AR memakai file yang sudah terunduh
     media.forEach(el => {
