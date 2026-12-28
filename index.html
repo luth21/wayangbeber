@@ -672,8 +672,10 @@
         place(homeBtn, HOME_W, -0.5 + MARGIN + HOME_W / 2, topY - hh / 2);
         place(backBtn, HOME_W, -0.5 + MARGIN + HOME_W / 2, topY - hh / 2);
 
-        const mh = 0.14 * parseFloat(moreBtn.dataset.ratio);
-        place(moreBtn, 0.14, 0.5 - MARGIN - 0.07, topY - mh / 2);
+        const mh = 0.18 * parseFloat(moreBtn.dataset.ratio);
+        const mx = -0.5 + MARGIN + 0.07;          // menempel di tepi kiri
+        const my = -H / 2 + MARGIN + mh / 2;      // menempel di tepi bawah bidang AR
+        place(moreBtn, 0.14, mx, my);
 
         if (page === "perkembangan") {
           homeBtn.classList.remove("clickable");
@@ -770,6 +772,16 @@
       ratingBtn = makeRatingButton(RATING_TEXT, RATING_URL);
 
       moreBtn = makeButton("#i-perkembangan", "perkembangan", () => goTo("perkembangan"));
+      moreBtn = makeButton("#i-perkembangan", "perkembangan", () => goTo("perkembangan"));
+      moreBtn.setAttribute("animation__pulse", {
+        property: "scale",
+        from: "1 1 1",
+        to: "1.08 1.08 1",
+        dur: 900,
+        dir: "alternate",
+        loop: true,
+        easing: "easeInOutSine"
+      });
 
       backBtn = makeButton("#i-back", "back", () => goTo("sejarah"));
 
